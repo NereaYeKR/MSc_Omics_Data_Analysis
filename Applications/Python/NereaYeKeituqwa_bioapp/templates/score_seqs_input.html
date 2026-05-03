@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{% block body %}
+
+<h2>Sequence Alignment Score Calculator</h2>
+
+<form action="/score_seqs_results" method="POST">
+    <label for="seq1">Sequence 1:</label><br>
+    <textarea name="seq1" rows="3" cols="60" required></textarea><br><br>
+
+    <label for="seq2">Sequence 2:</label><br>
+    <textarea name="seq2" rows="3" cols="60" required></textarea><br><br>
+
+    <label for="match">Match Score:</label><br>
+    <input type="number" name="match" required><br><br>
+
+    <label for="mismatch">Mismatch Score:</label><br>
+    <input type="number" name="mismatch" required><br><br>
+
+    <input type="submit" value="Compute Score">
+</form>
+
+{% endblock %}
+
+
+

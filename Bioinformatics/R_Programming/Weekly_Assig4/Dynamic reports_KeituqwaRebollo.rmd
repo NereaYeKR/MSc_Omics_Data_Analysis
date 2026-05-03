@@ -1,0 +1,223 @@
+---
+title: "Dynamic Reports" #CÓMO PONGO EL COLOR EN EL TÍTULO
+author: "Nerea Ye"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: 
+  html_document:
+    highlight: default
+    theme: readable 
+    toc: yes 
+    toc_depth: 3
+    toc_float: TRUE
+---
+
+```{=html}
+<style type="text/css">
+
+h1.title {
+  color:darkred;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(dplyr)
+library(tidyr)
+library(gtsummary)
+```
+
+```{r}
+setwd( "/Users/nereaye/Downloads/") #Define el directorio
+snpdataset <- read.table("SNPdataset.txt", header=T, sep="") #Abrimos el archivo txt.
+```
+
+## [[Exercises]{.underline}]{style="color: navy"}
+
+Dicho estudio tiene como objetivo analizar un conjunto de datos de 157 individuos con información de 9 variables: el estado clínico (case = 1, control = 0) (CASECONTROL), polimorfismos de nucleótido simple (SNP1-SNP5), expresión génica (GENE_EXPRESSION), edad (AGE) y género (Hombre/Mujer) (GENDER)
+
+### [1.]{style="color: red"}[The proportion of cases and control]{style="color: navy"}
+
+```{r}
+proportion_clin <- snpdataset %>%
+  group_by(CASECONTROL) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+kableExtra::kable(proportion_clin, digits = 2) 
+```
+
+Se observa un total de 157 individuos, de los cuales el 29.94% pertenecen al grupo control (0), mientras que el 70.06% restante pertenece al grupo case(1). Veasé en el siguiente gráfico:
+
+```{r}
+barplot(proportion_clin$freq_relativa, 
+        xlab = "Clinical condition", 
+        ylab = "Relative Frequency", 
+        names.arg = c("CONTROL", "CASE"), 
+        col = c("lightgreen", "lightcoral"))
+
+```
+
+### [2.]{style="color: red"}[The proportion of woman and men]{style="color: navy"}
+
+```{r}
+proportion_gend <- snpdataset %>%
+group_by(GENDER) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+
+kableExtra::kable(proportion_gend, digits = 2) 
+```
+
+Se observa un total de 157 individuos, de los cuales el 52.23% son mujeres, mientras que el 47.77% restante son hombres. Veasé en el siguiente gráfico:
+
+```{r}
+barplot(proportion_gend$freq_relativa, 
+        xlab = "Proportion of woman and men", 
+        ylab = "Relative Frequency", 
+        names.arg = c("FEMALE", "MALE"), 
+        col = c("pink", "lightblue"))
+
+```
+
+### [3.]{style="color: red"}[The proportion of women and men within cases and controls, respectively]{style="color: navy"}
+
+```{r}
+proportion_gend_clin <- snpdataset %>%
+  group_by(CASECONTROL, GENDER) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+
+kableExtra::kable(proportion_gend_clin, digits = 2) 
+```
+
+En el grupo control (0), el 16.56% corresponde a mujeres y el 13.38% a hombres. Por otro lado, en el grupo case (1), el 35.67% son mujeres y el 34.39% son hombres. Se observa una mayor proporción de individuos en el grupo case, tanto en hombres como en mujeres.
+
+### [4.]{style="color: red"}[Summary table with the information for cases and controls, age and gene_expression values stratifying by sex]{style="color: navy"}
+
+```{r}
+snpdataset %>%
+  tbl_summary(
+    by = GENDER,
+    include = c(CASECONTROL, AGE, GENE_EXPRESSION),
+    missing = "no"
+  )
+```
+
+En la tabla se observa que el porcentaje de individuos en el grupo CASECONTROL es ligeramente inferior en mujeres (68%) que en hombres (72%). Respecto a la edad, la mediana es de 41 años en ambos grupos, con un rango intercuartílico (Q1,Q3) de 35-45 años en mujeres y 37-44 años en hombres. Finalmente, la expresión génica, en las mujeres presentan una mediana de 37,268 frente a 39,197 en hombres.
+
+### [5.]{style="color: red"} [Summary table with the information for all SNPs genotypes when stratifying by sex]{style="color: navy"}
+
+```{r}
+snpdataset %>%
+  tbl_summary(
+    by = GENDER,
+    include = c(SNP1,SNP2,SNP3,SNP4,SNP5),
+    missing = "no"
+  )
+```
+
+Se observa que en ambos géneros el genotipo más frecuente para el SNP1 fue TT (63% en mujeres, 53% en hombres), y el menos frecuente CC (4,9% y 11%, respectivamente). En el SNP2, el más común fue CG en mujeres (51%) y GG en hombres (62%), mientras que el menos común en ambos fue CC (2,5% y 1,4%). Para el SNP3, el genotipo AA fue mayoritario (72% en mujeres, 67% en hombres) y GG el menos frecuente (5,1% y 7,6%). En el SNP4, AC fue el más común (45% y 52%) y AA el menos común (17% y 18%). Finalmente, en el SNP5 predominó AC en mujeres (59%) y CC en hombres (59%), siendo AA el menos frecuente en ambos (4,9% y 1,3%).
+
+### [6.]{style="color: red"} [Summary table with the information for all SNPs genotypes when stratifying by sex and case/control]{style="color: navy"}
+
+```{r}
+snpdataset%>%
+  tbl_strata(
+    strata = CASECONTROL,
+    .tbl_fun = ~ .x %>%
+      tbl_summary(
+        by = GENDER,
+        include = c(SNP1, SNP2, SNP3, SNP4, SNP5),
+        missing = "no"
+      )
+  )
+```
+
+En el grupo control, el genotipo más frecuente en mujeres (N=26) fue TT para el SNP1 (13 individuos), GG para el SNP2 (13), AA para el SNP3 (17), CC para el SNP4 (12) y AC para el SNP5 (15). En los hombres controles (N=21), los genotipos predominantes fueron TT (SNP1, 11), GG (SNP2, 12), AA (SNP3, 13), AC (SNP4, 9) y CC (SNP5, 11).
+
+En el grupo caso, tanto en mujeres (N=56) como en hombres (N=54), el genotipo más común fue TT para el SNP1 (39 y 29, respectivamente), seguido de AA para el SNP3 (40 y 31). Para el SNP2, el genotipo CG fue más frecuente en mujeres (29), mientras que en hombres predominó GG (34). En el SNP4, AC fue el más frecuente en ambos sexos (28 casos cada uno). Por último, el SNP5, el genotipo AC fue el mayoritario en mujeres (33) y CC en hombres (33).
+
+[**Functions used**]{style="color: navy"}
+
+```{r, echo=TRUE, eval=FALSE}
+
+proportion_clin <- snpdataset %>%
+  group_by(CASECONTROL) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+kableExtra::kable(proportion_clin, digits = 2) 
+
+barplot(proportion_clin$freq_relativa, 
+        xlab = "Clinical condition", 
+        ylab = "Relative Frequency", 
+        names.arg = c("CONTROL", "CASE"), 
+        col = c("lightgreen", "lightcoral"))
+
+
+proportion_gend <- snpdataset %>%
+group_by(GENDER) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+kableExtra::kable(proportion_gend, digits = 2) 
+
+barplot(proportion_gend$freq_relativa, 
+        xlab = "Proportion of woman and men", 
+        ylab = "Relative Frequency", 
+        names.arg = c("FEMALE", "MALE"), 
+        col = c("pink", "lightblue"))
+
+
+
+proportion_gend_clin <- snpdataset %>%
+  group_by(CASECONTROL, GENDER) %>%
+  summarise(
+  freq_absoluta = n(),
+  freq_relativa = n()/nrow(snpdataset),
+  porcentaje = freq_relativa *100
+  )
+kableExtra::kable(proportion_gend_clin, digits = 2) 
+
+
+snpdataset %>%
+  tbl_summary(
+    by = GENDER,
+    include = c(CASECONTROL, AGE, GENE_EXPRESSION),
+    missing = "no"
+  )
+
+
+snpdataset %>%
+  tbl_summary(
+    by = GENDER,
+    include = c(SNP1,SNP2,SNP3,SNP4,SNP5),
+    missing = "no"
+  )
+
+
+snpdataset%>%
+  tbl_strata(
+    strata = CASECONTROL,
+    .tbl_fun = ~ .x %>%
+      tbl_summary(
+        by = GENDER,
+        include = c(SNP1, SNP2, SNP3, SNP4, SNP5),
+        missing = "no"
+      )
+  )
+
+```

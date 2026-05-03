@@ -1,0 +1,430 @@
+---
+title: "Transcriptomics in R (Gene expression)"
+author: "Nerea Ye Keituqwa Rebollo"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: 
+  html_document:
+    highlight: default
+    theme: readable 
+    toc: yes 
+    toc_depth: 4
+    toc_float: TRUE
+---
+
+```{=html}
+<style type="text/css">
+
+h1.title {
+  color:darkred;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(tidyverse)
+library(ggplot2)
+library(edgeR)
+library(ggfortify)
+library(factoextra)
+library(DESeq2)
+library(DT)
+library(pheatmap)
+library(msigdbr)
+library(clusterProfiler)
+library(enrichplot) 
+library(msigdbr)
+```
+
+## [Introduction]{style="color: navy"}
+
+The aim of this practical is to study differences between two breast cancer subtypes: Mucinous Carcinoma and Infiltrating Ductal Carcinoma. For that, The Cancer Genome Atlas (TCGA) project breast cancer cohort (1082 individuals) was downloaded and prepared in the practical.RData object.
+
+## [Analysis]{style="color: navy"}
+
+Before performing the analysis, it is verified that the "SAMPLE_ID" column in "sampleVariables" matches the column names in "dataM".
+
+```{r}
+setwd("/Users/nereaye/Downloads/")
+load("practical.RData")
+all(sampleVariables$SAMPLE_ID%in%colnames(dataM))
+```
+
+### [1.]{style="color: red"} [Use a random number (for instance, your birthday date) to set a seed and randomly select]{style="color:navy"}
+
+As specified in the instructions, 15 samples were selected for each cancer subtype. Prior to this selection, the 'sampleVariables' were filtered to account for the presence of additional cancer subtypes.
+
+```{r}
+set.seed(18072002)
+
+mucinous_all <- sampleVariables$SAMPLE_ID[sampleVariables$TUMOR_TYPE == "Mucinous Carcinoma"]
+ductal_all <- sampleVariables$SAMPLE_ID[sampleVariables$TUMOR_TYPE == "Infiltrating Ductal Carcinoma"]
+
+# 15 samples are selected from each subgroup. 
+
+mucinous_sel <- sample(mucinous_all, 15)
+ductal_sel <- sample(ductal_all, 15)
+
+#The selected samples are joined together.
+
+selected_ids <- c(mucinous_sel, ductal_sel)
+selected_ids
+```
+
+### [2.]{style="color: red"} [Counts table and variables table for the selected samples]{style="color: navy"}
+
+```{r}
+counts_subset <- dataM[, selected_ids] #This is the expression matrix of the 30 samples selected above
+var_sel <- sampleVariables[sampleVariables$SAMPLE_ID %in% selected_ids, ]
+var_sel
+```
+
+### [3.]{style="color: red"} [Library sizes]{style="color: navy"}
+
+As part of the exploratory analysis, sequencing depth or library size is examined to identify samples with unusually low read counts across all 30 patients in "counts_subset".
+
+```{r}
+lib_sizes <- colSums(counts_subset) / 10^6
+lib_sizes
+range(lib_sizes)
+```
+
+A range is obtained, indicating that the individual with the fewest million reads has 17.39928 million reads, while the individual with the most has 22.29797 million reads. This suggests that the samples have a relatively balanced number of million reads, which facilitates comparison between them.
+
+Next, the data are transformed into a data frame to allow visualization using ggplot2:
+
+```{r}
+lib_sizesDF <- data.frame(sample=names(lib_sizes), total=lib_sizes)
+
+p <- ggplot(aes(x=sample, y=lib_sizes, fill=lib_sizes), data=lib_sizesDF) + geom_bar(stat="identity")
+p + theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1)) + ylab("")
+```
+
+In the following plot, all 30 samples are displayed. It can be visually observed that the individual with 17.39928 million reads corresponds to TCGA-A2-A0CL-01 (Infiltrating Ductal Carcinoma) , while the individual with the highest number of million reads (22.29797) corresponds to TCGA-OL-A66L-01 (Infiltrating Ductal Carcinoma).
+
+### [4.]{style="color: red"} [Sample aggregation]{style="color: navy"}
+
+#### [4.1.]{style="color:red"} [Filttering]{style="color: navy"}
+
+One characteristic of RNA-seq data is the presence of many zeros, corresponding to genes that are not expressed. Therefore, it is important to remove genes with consistently low or zero counts. In this analysis, only genes with more than 10 reads in at least 5 samples are retained. The initial counts_subset contains 20511 genes, and after filtering, 15877 genes remain.
+
+```{r}
+dim(counts_subset) # 20511 
+keep <- rowSums(counts_subset > 10) >= 5 
+countsF <- counts_subset[keep,]
+dim(countsF) #15877
+```
+
+#### [4.2.]{style="color:red"}[Normalization]{style="color:navy"}
+
+TMM (Trimmed Mean of M-values) normalization is applied to correct for compositional bias, which occurs when a few highly expressed genes dominate the sequencing capacity.
+
+It is particularly suitable for clustering and comparison between samples, whereas RPKM/FPKM is more appropriate for comparing gene expression within a single sample.
+
+```{r}
+d <- DGEList(counts = countsF)
+Norm.Factor <- calcNormFactors(d, method = "TMM")
+countsTMM <- cpm(Norm.Factor, log = T)
+```
+
+Then, the distribution of the normalized values (log2-transformed) is examined (for the first sample) (TCGA-D8-A1XV-01):
+
+```{r}
+hist(countsTMM[,1],xlab = "log2-ratio",main = "TMM",border = "black",col = "hotpink2")
+```
+
+The following histogram illustrates the gene expression distribution for the first sample of the 'countsTMM' matrix (TCGA-D8-A1XV-01) after TMM normalization and log-transformation. The "X" axis represents the gene expression intensity in log2-CPM, where higher values indicate increased expression levels. The "Y" axis displays the frequency (number of genes) at each expression level. As shown in the plot, the majority of genes exhibit moderate expression levels, resulting in a bell-shaped distribution. This confirms that the filtering and normalization steps successfully reduced the skewness of the raw counts, making the data suitable for downstream statistical analysis.
+
+#### [4.3.]{style="color:red"} [Sample agreggation]{style="color:navy"}
+
+To assess how the samples cluster, hierarchical clustering and PCA are performed. The aim is to determine whether samples group according to condition or if any outliers are present, which could reflect biological or technical variation. TMM-normalized values are used, as they allow for reliable comparisons between samples. TMM2 is used to display the tumor type of each patient instead of the sample ID.
+
+```{r}
+#Column names are updated to improve visualization:
+
+sample_selected_ordered <- var_sel[match(colnames(countsTMM), var_sel$SAMPLE_ID),]
+countsTMM2 <- countsTMM
+colnames(countsTMM2) <- sample_selected_ordered$TUMOR_TYPE
+
+#Hierarchical Clustering
+
+x <- countsTMM2
+
+#Euclidean distance
+clust.cor.ward <- hclust(dist(t(x)),method="ward.D2")
+plot(clust.cor.ward, main="hierarchical clustering", hang=-1,cex=0.8)
+
+clust.cor.average <- hclust(dist(t(x)),method="average")
+plot(clust.cor.average, main="hierarchical clustering", hang=-1,cex=0.8)
+
+clust.cor.average <- hclust(dist(t(x)),method="complete")
+plot(clust.cor.average, main="hierarchical clustering", hang=-1,cex=0.8)
+
+#Correlation based distance
+clust.cor.ward <- hclust(as.dist(1-cor(x)),method="ward.D2")
+plot(clust.cor.ward, main="hierarchical clustering", hang=-1,cex=0.8)
+
+clust.cor.average<- hclust(as.dist(1-cor(x)),method="average")
+plot(clust.cor.average, main="hierarchical clustering", hang=-1,cex=0.8)
+```
+
+Overall, the clustering shows no clear separation according to histological subtype, as Mucinous and Ductal tumors appear intermixed across most clusters. This suggests that global gene expression patterns are not primarily driven by tumor type.
+
+#### [PCA]{style="color:navy"}
+
+```{r Sample aggregation PCA, include = T}
+summary(pca.filt <- prcomp(t(x), scale=T ))
+autoplot(pca.filt, data = var_sel, colour = "TUMOR_TYPE")+
+  scale_color_manual(values = c("Infiltrating Ductal Carcinoma" = "lightblue", "Mucinous Carcinoma" = "steelblue"))+
+  theme_minimal()
+
+```
+
+This observation is further supported by the PCA results, where the first two principal components together explain only 30.25% of the total variance. This relatively low proportion indicates that the major sources of variability are not captured by the leading components, suggesting that tumor subtype is not the primary driver of global gene expression variation and that inter-patient heterogeneity plays a substantial role.
+
+### [5.]{style="color: red"} [Comment on results of 3 and 4.]{style="color: navy"}
+
+Library sizes are computed to assess sequencing depth, showing relatively balanced read counts across samples. Genes with consistently low expression are filtered out to reduce noise, and TMM normalization is applied to correct for compositional bias in the data. The distribution of normalized log2-CPM values shows an approximately symmetric, bell-shaped pattern, indicating that the preprocessing steps effectively stabilize the data for downstream analyses.
+
+Hierarchical clustering using multiple distance metrics and linkage methods reveals a largely homogeneous structure, with no clear separation between tumor subtypes. Samples from both histological groups appear intermixed, suggesting that global gene expression patterns are not primarily driven by tumor type. This conclusion is further supported by PCA, where the first two principal components explain only 30.25% of the total variance, indicating that inter-patient variability and other factors contribute more strongly to the observed transcriptomic differences than histological subtype.
+
+### [6.]{style="color: red"} [Study statistical differences in the covariate AGE between subtypes]{style="color: navy"}
+
+First, a descriptive statistical summary of age is performed. Age is a continuous quantitative variable (dependent variable), whereas tumor subtype is a qualitative categorical variable (independent variable). To assess whether there are significant differences in age between tumor subtypes, the normality of the data is evaluated using the Shapiro–Wilk test. Since the sample size is small and the normality assumption is not met, the Wilcoxon rank-sum test is applied to compare age distributions between groups.
+
+```{r}
+# Extract age data
+
+mucinous_age <- var_sel$AGE[var_sel$TUMOR_TYPE == "Mucinous Carcinoma"]
+ductal_age <- var_sel$AGE[var_sel$TUMOR_TYPE == "Infiltrating Ductal Carcinoma"]
+
+#Statistical summary of age for both subtypes
+
+summary(mucinous_age)
+summary(ductal_age)
+
+#Graphic representation
+
+boxplot(AGE ~ TUMOR_TYPE, data = var_sel, 
+        main = "Age distribution by subtype tumor",
+        xlab = "Subtype", 
+        ylab = "Age", 
+        col = c("lightblue", "steelblue"))
+```
+
+In the Mucinous Carcinoma group, patient age shows a median of 71 years and a mean of 65.8 years. In contrast, the Infiltrating Ductal Carcinoma group presents lower median and mean values (60 and 59.47 years, respectively). Overall, these results indicate that patients with mucinous carcinoma tend to be older than those with infiltrating ductal carcinoma.
+
+Subsequently, the Shapiro–Wilk test is performed to assess whether the age distributions in both groups follow a normal distribution.
+
+```{r}
+shapiro.test(mucinous_age)
+shapiro.test(ductal_age)
+```
+
+After performing the Shapiro–Wilk test, p-values greater than 0.05 are obtained; therefore, there is insufficient evidence to reject the null hypothesis, and the data are consistent with a normal distribution. However, the small sample size (n = 15 per group) limits the reliability of this test. In addition, differences in the dispersion and shape of the distributions are observed between both groups, which may compromise the assumptions of the t-test. For this reason, the non-parametric Wilcoxon rank-sum test is selected, as it is more robust for small sample sizes and does not require the assumption of normality.
+
+```{r}
+wilcox.test(AGE ~ TUMOR_TYPE, data = var_sel)
+```
+
+Although the medians show a tendency (71 vs 60 years), the Wilcoxon test yields a p-value of 0.2285, indicating that no statistically significant differences are detected. This suggests that, for this random selection of patients, age is a balanced variable between both cancer subtypes, and no significant differences in age are observed.
+
+### [7.]{style="color: red"} [DEG]{style="color: navy"}
+
+The aim of this section is to identify genes that are differentially expressed between the two cancer subtypes. For this purpose, DESeq2 is used, as it is a widely applied method for differential expression analysis in RNA-seq data. In addition, this package internally accounts for library size normalization and is specifically designed for count data following a negative binomial distribution.
+
+First, sample IDs are assigned as official row names to ensure that the column names of the countsF object exactly match the row names of the sample_selected_ordered object.
+
+```{r}
+rownames(sample_selected_ordered) <- sample_selected_ordered$SAMPLE_ID
+all(colnames(countsF) == rownames(sample_selected_ordered))
+```
+
+Second, after confirming that the sample names match, the DESeqDataSet object is constructed using the count matrix and the corresponding sample metadata. Since all samples correspond to female patients, the variable SEX is excluded from the model. Although no significant differences in age are observed between subtypes, AGE is included as a covariate in order to control for its potential biological effect in the differential expression analysis.
+
+```{r}
+dds <- DESeqDataSetFromMatrix(countData = countsF,
+                              colData = sample_selected_ordered,
+                              design = ~ AGE + TUMOR_TYPE)
+dds <- DESeq(dds)
+```
+
+We will obtain an overview of the global results at 0.05 FDR. We can use function summary to have an overview of the results.
+
+```{r}
+#Global model
+resG <- results(dds, alpha = 0.05)
+summary(resG)
+```
+
+Two groups of differentially expressed genes (DEGs) are identified using an adjusted p-value \< 0.05: one group with positive log2 fold change and another with negative log2 fold change. A total of 424 genes show positive log2 fold change, while 1,061 genes show negative log2 fold change. No genes are identified as outliers or filtered due to low counts.
+
+In addition, contrasts are extracted by specifying the variable of interest, the conditions to be compared, and the false discovery rate (alpha). The summary function is applied, and the results are also extracted as a data frame for downstream analysis.
+
+```{r}
+# Contrasts
+res <- results(dds, contrast=c("TUMOR_TYPE","Mucinous Carcinoma", "Infiltrating Ductal Carcinoma"), alpha=0.05)
+summary(res)
+
+resDF <- as.data.frame(res)
+resDF <- resDF[!is.na(resDF$padj), ]
+resDFSign <- resDF[resDF$padj < 0.05, ]
+resDFSign <- resDFSign[order(resDFSign$padj), ]
+
+datatable(resDFSign)
+
+```
+
+This table displays the list of genes that are biologically different between the two tumor subtypes. In total, 1,485 genes are differentially expressed. Genes with positive log2FoldChange values indicate higher expression in Mucinous Carcinoma (e.g., CPA6), whereas negative values (e.g., LEP) indicate higher expression in Infiltrating Ductal Carcinoma.
+
+Conclusion: Out of the 15,877 genes previously filtered, 1,485 are identified as differentially expressed after applying DESeq2. A total of 424 genes are overexpressed in Mucinous Carcinoma compared to Infiltrating Ductal Carcinoma, while the remaining 1,061 genes show higher expression in the ductal subtype.
+
+[**Complementary**]{.underline} to the table presented above, the differential expression analysis identifies CPA6 as the gene with the highest statistical significance, exhibiting strong overexpression in the mucinous subtype (padj = 7.19×10⁻⁸; log2FC = 5.99). According to GeneCards, CPA6 is a peptidase involved in proteolytic processing, suggesting a potential role in the mucinous tumor microenvironment.
+
+```{r}
+# The data is prepared (CPA6 expression + metadata)
+datos_plot <- data.frame(
+  Expresion_CPA6 = countsTMM["CPA6", ], 
+  Tipo_Tumor = sample_selected_ordered$TUMOR_TYPE
+)
+
+#Boxplot
+
+boxplot(Expresion_CPA6 ~ Tipo_Tumor, data = datos_plot,
+        main = "CPA6 expression by subtype tumor",
+        xlab = "Subtype",
+        ylab = "Expression (Log2-CPM)",
+        col = c("lightblue", "steelblue"))
+```
+
+Let's see the distribution of the p-values for this model.
+
+```{r}
+hist(resG$pvalue, breaks = 100, main = "results P", col = "hotpink2")
+```
+
+As observed in the graph, the results align with expectations, with most values concentrated near zero and an enrichment of small p-values, indicating the presence of genuine differences between tumor subtypes.
+
+### [8.]{style="color: red"} [Heat map]{style="color: navy"}
+
+```{r}
+# filter DEG
+res1 <- resDF[!is.na(resDF$padj) & resDF$padj < 0.05 & abs(resDF$log2FoldChange) > 1, ]
+res1_top50 <- res1[order(res1$padj), ][1:50, ]
+
+# expression matrix
+data.clus <- countsTMM[rownames(res1_top50), ]
+
+# annotation
+cond.df <- data.frame(Tumor = sample_selected_ordered$TUMOR_TYPE)
+rownames(cond.df) <- colnames(data.clus)
+
+# heatmap
+pheatmap(data.clus, scale = "row", show_rownames = TRUE, annotation_col = cond.df, main = "Heatmap of DEG (MC vs IDC)")
+
+```
+
+Fifty genes were selected to enhance visualization. The heatmap reveals a clear bidirectionality in gene expression. A block of genes (left cluster) shows pronounced overexpression in Mucinous Carcinoma, while exhibiting basal or reduced levels in Invasive Ductal Carcinoma. This contrasting transcriptomic signature confirms that, despite the heterogeneity observed in the PCA, there are marker genes capable of distinguishing the two histological subtypes.
+
+### [9.]{style="color: red"} [Functional analysis (over-representation analysis-mSigDB)]{style="color: navy"}
+
+To interpret the differentially expressed genes, a functional analysis was performed using the "Hallmark" collection from MSigDB. Both an over-representation analysis (ORA) and a Gene Set Enrichment Analysis (GSEA) were conducted to provide complementary insights into the altered biological processes.
+
+First, the list of significant genes (for ORA) was defined, and the Hallmark collection was downloaded from MSigDB. Since the analysis utilizes gene symbols, the corresponding column from the database was selected.
+
+```{r}
+deg_res <- resDFSign[abs(resDFSign$log2FoldChange) > 1, ]
+deg_genes <- rownames(deg_res)
+```
+
+```{r}
+#Hallmark 
+H <- msigdbr(species = "Homo sapiens", category = "H")
+H.symbol <- H %>% dplyr::select(gs_name, gene_symbol)
+```
+
+Third, the ORA allows the identification of pathways that are statistically overrepresented in the filtered gene list.
+
+```{r}
+em <- enricher(gene = deg_genes, 
+               universe = rownames(resDF), 
+               TERM2GENE = H.symbol)
+
+em
+```
+
+To visualize the results:
+
+```{r}
+dotplot(em, showCategory = 15) + ggtitle("ORA: Hallmark Pathways")
+cnetplot(em, categorySize = "pvalue", foldChange = resDF$log2FoldChange)
+```
+
+As observed in the graphs, the three most significant Hallmark collections are identified, indicating that a high percentage of genes from the dataset are associated with these pathways. The three gene sets are retrieved from the MSigDB Hallmark collection, and the "Gene Families" section is examined to identify relevant tumor suppressors and oncogenes. These genes are then cross-referenced with the differential expression results stored in the "deg_res" object. Genes with negative log2FoldChange indicate that the Ductal Carcinoma exhibits a more active or infiltrated immune microenvironment compared to the Mucinous subtype.
+
+-   **HALLMARK ALLOGRAFT REJECTION**: Tumor suppressors with negative log2FoldChange include SOCS1, PRF1, and FAS. Oncogenes with negative log2FoldChange include ITK, CD74, CD79A, CCND2, and IRF4LC.
+
+-   **HALLMARK INTERFERON GAMMA RESPONSE** : Tumor suppressors with negative log2FoldChange include SOCS1, FAS, and TNFAIP3. Oncogenes with negative log2FoldChange include CD74, CITA, and IRF4.
+
+-   **HALLMARK INFLAMMATORY RESPONSE**: Oncogenes with negative log2FoldChange include LCK.
+
+#### [**GSEA**]{style="color:navy"}
+
+```{r}
+# Eliminamos NAs de los resultados de DESeq2 para el ranking
+res_gsea <- resDF[!is.na(resDF$pvalue), ]
+
+# Creamos la métrica: signo del logFC * -log10(p-value)
+metric <- sign(res_gsea$log2FoldChange) * (-log10(res_gsea$pvalue))
+names(metric) <- rownames(res_gsea)
+geneList_gsea <- sort(metric, decreasing = TRUE)
+
+# Ejecución de GSEA con Hallmark
+resGsea <- GSEA(geneList_gsea, TERM2GENE = H.symbol, pvalueCutoff = 0.05)
+
+# Tabla de resultados
+head(resGsea@result)
+
+# Visualización de rutas específicas (ejemplo con las primeras)
+
+resGseaR<- resGsea@result
+p <- ggplot(resGseaR, aes(x = reorder(ID, NES), y = NES, fill = p.adjust)) + 
+  geom_bar(stat = "identity") +
+  scale_fill_continuous(low = 'red', high = 'blue') +
+  coord_flip() +
+  labs(title = "GSEA: Hallmark Pathways NES",
+       x = "Pathway",
+       y = "Normalized Enrichment Score (NES)") +
+  theme_bw()
+
+p
+
+gseaplot2(resGsea, geneSetID = 1, title = resGsea$Description[1])
+gseaplot2(resGsea, geneSetID = 3, title = resGsea$Description[3])
+```
+
+The visualization of the results, in conjunction with the previously obtained data, demonstrates that the Normalized Enrichment Score (NES) for the three highlighted pathways is negative. This indicates that these biological processes are significantly enriched in the Infiltrating Ductal Carcinoma subtype. Conversely, Hallmark pathways with positive NES values represent activation within the Mucinous Carcinoma subtype. Furthermore, the identification of consistent pathways across both Over-Representation Analysis (ORA) and Gene Set Enrichment Analysis (GSEA) reinforces the robustness of the functional findings
+
+### [10.]{style="color: red"} [Comment on results of 6, 7, 8 and 9]{style="color: navy"}
+
+The statistical analysis of the clinical covariate **AGE** confirms a balanced distribution between subtypes (p=0.2285), justifying its inclusion as a control covariate in the **DESeq2** model to isolate purely histological effects. The differential expression analysis identified a robust signature of **1,485 DEGs**, headlined by the significant overexpression of **CPA6** in Mucinous Carcinoma and LEP in Infiltrating Ductal Carcinoma. While global clustering initially suggested high inter-patient heterogeneity, the **Heatmap** of top-ranked genes successfully discriminates both histological groups.
+
+Finally, the functional integration via **ORA** and **GSEA** underscores a coordinated downregulation of immune-related pathways in the Mucinous subtype. The negative **NES** **values** and the infraexpression of key oncogenes and tumor suppressors (e.g., SOCS1, CD74, FAS) indicate that **Infiltrating Ductal Carcinoma** possesses a significantly more active inflammatory and immune-infiltrated microenvironment. The high consistency between both functional methods reinforces the biological validity of these transcriptomic differences.
+
+## [Conclusions]{style="color: navy"}
+
+The transcriptomic analysis shows that mucinous carcinoma exhibits a gene expression pattern distinct from infiltrating ductal carcinoma, with 1,485 differentially expressed genes, including notable overexpression of **CPA6** in the mucinous subtype. Furthermore, immune-related pathways, such as **Interferon Gamma** and **Inflammatory Response**, are downregulated in this subtype, consistent with studies reporting significantly lower levels of tumor-infiltrating lymphocytes (TILs) in mucinous carcinoma (PMID: 30789657). These findings support the notion that mucinous carcinoma presents a less immune-active microenvironment and a transcriptomic profile clearly different from that of ductal infiltrating carcinoma.
+
+## [Webgrafphy]{style="color: navy"}
+
+-   **7 DEG: Complementary:** <https://www.genecards.org/cgi-bin/carddisp.pl?gene=NSG2>
+
+-   **9 Funtional Analysis: ORA:**
+
+    -   **HALLMARK ALLOGRAFT REJECTION** ( [https://www.gsea](https://www.gsea-msigdb.org/gsea/msigdb/human/gene_families.jsp?geneSetName=HALLMARK_ALLOGRAFT_REJECTION){.uri} [msigdb.org/gsea/msigdb/human/gene_families.jsp?geneSetName=HALLMARK_ALLOGRAFT_REJECTION](https://www.gsea-msigdb.org/gsea/msigdb/human/gene_families.jsp?geneSetName=HALLMARK_ALLOGRAFT_REJECTION){.uri})
+
+    -   **HALLMARK INTERFERON GAMMA RESPONSE** (<https://www.gsea-msigdb.org/gsea/msigdb/human/gene_families.jsp?geneSetName=HALLMARK_INTERFERON_GAMMA_RESPONSE>)
+
+    -   **HALLMARK INFLAMMATORY RESPONSE** (<https://www.gsea-msigdb.org/gsea/msigdb/human/gene_families.jsp?geneSetName=HALLMARK_INFLAMMATORY_RESPONSE>)
+
+-   **Conclusions:** <https://pubmed.ncbi.nlm.nih.gov/30789657/>

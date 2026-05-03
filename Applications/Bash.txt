@@ -1,0 +1,329 @@
+EXERCISES BIOINFORMATICS_DATABASES
+Nombre y Apellidos: Keituqwa Rebollo, Nerea Ye 
+
+En el PDF "Explicaciones Exercise Bioinformatics_database_NYKR", estan todas las explicaciones de los comandos. 
+
+1.UCSC Genome browser
+
+a)Transcript data
+
+Q1. Which is the transcript with more exons?
+
+head transcripts_full.tsv 
+cut -f2,9 transcripts_full.tsv > morexons.tsv
+sort morexons.tsv -k2 -n | tail 
+
+RESPUESTA: NM_001278267.1 con 138 exones
+
+Q2: Create a file with the RefSeq IDs and the Gene names of transcripts at the positive strand.
+
+cut -f2,4,13 transcripts_full.tsv >refgenall.tsv
+grep '+' refgenall.tsv > pos_strand_genes.tsv  
+
+RESPUESTA: Primeras líneas, porque en total son 3549: 
+
+NR_046018.2	+	DDX11L1
+NR_036051.1	+	MIR1302-2
+NM_001005484.1	+	OR4F5
+NR_148357.1	+	LOC102725121
+NR_103536.1	+	FAM87B
+NR_047526.1	+	LINC01128
+NR_047524.1	+	LINC01128
+NR_047523.1	+	LINC01128
+NR_047521.1	+	LINC01128
+NR_047519.1	+	LINC01128
+
+b)Differences between the reference genome and transcript sequences
+
+Q1: How many lines are in this file? 
+
+Wc -l diffs.tsv 
+
+RESPUESTA: 599 líneas 
+
+Q2: Which is the transcript id with more differences from the reference genome?
+
+cut -f4,10 diffs.tsv >transcripidif.tsv 
+cut -f2 transcripidif.tsv | uniq -c | sort | tail
+
+RESPUESTA: NM_017940.4 (46 diferencias)
+
+Q3: How many transcript ids have more than one annotated difference?
+
+cut -f10 diffs.tsv | sort | uniq -c | grep -v "^ *1 " |wc -l
+
+RESPUESTA: 92 transcriptos tienen más de una diferencia anotada. 
+
+
+2.OMIM 
+
+curl -O https://www.omim.org/static/omim/data/mim2gene.txt #Cargo el paquete en el Mac es diferente
+
+1.Create a file with the MIM numbers (OMIM identifiers) for all genes (one number per line) but not for phenotypes or other types of entries.
+
+grep -E '[0-9]*[[:space:]]gene' mim2gene.txt >omim.txt
+cut -c1-6 omim.txt > MIMnumbers.txt 
+
+RESPUESTA: Primeras líneas, porque en total son 17705: 
+
+100640
+100650
+100660
+100670
+100678
+100690
+100710
+100720
+100725
+
+2.Create a file with genes ordered alphabetically by gene name
+
+cut -f4 mim2gene.txt  
+cut -f4 mim2gene.txt | sort | uniq > geneordered 
+
+
+
+3.Create a file with only genes that do not have an associated Ensembl gene ID (identifier starting with ENSG)
+
+cut -f4,5 mim2gene.txt > genes_ensembl.txt
+grep -v 'ENSG' genes_ensembl.txt | uniq > genes_sin_ensembl.txt 
+
+RESPUESTA: Primeras líneas, porque en total son 17542: 
+
+A1BG
+A1CF
+A2M
+A2ML1
+A3GALT2
+
+3.UNIPROT
+
+a) Click on Format at the top of the page and next on Fasta (canonical and & isoform). Copy the output to a file paxillin.fasta
+
+grep "^>" paxillin.fasta >seqheaders.fasta #Archivo que solo empieza con los > 
+
+>sp|P49023|PAXI_HUMAN Paxillin OS=Homo sapiens OX=9606 GN=PXN PE=1 SV=3
+>sp|P49023-2|PAXI_HUMAN Isoform Alpha of Paxillin OS=Homo sapiens OX=9606 GN=PXN
+>sp|P49023-3|PAXI_HUMAN Isoform Gamma of Paxillin OS=Homo sapiens OX=9606 GN=PXN
+>sp|P49023-4|PAXI_HUMAN Isoform 4 of Paxillin OS=Homo sapiens OX=9606 GN=PXN
+
+4)Create a file with the sequence headers only (lines starting with “>”)
+
+grep "^>" paxillin.fasta >seqheaders.fasta 
+
+5) Create a file with only the sequences with no headers.
+
+grep -v "^>" paxillin.fasta > onlyseqs.fasta
+
+RESPUESTA: 
+
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+TILDPLDQWQPSSSRFIHQQPQSSSPVYGSSAKTSSVSNPQDSVGSPCSRVGEEEHVYSF
+PNKQKSAEPSPTVMSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPL
+YGVPETNSPLGGKAGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQG
+EMSSPQRVTSTQQQTRISASSATRELDELMASLSDFKIQGLEQRADGERCWAAGWPRDGG
+RSSPGGQDEGGFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLNKLGVATVAKGVCGA
+CKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCEKDYHNLFSPRCYYC
+NGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRKDYFDMFAPKCGGCA
+RAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVHYHERRGSLCSGCQK
+PITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCFLKLFC
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+TILDPLDQWQPSSSRFIHQQPQSSSPVYGSSAKTSSVSNPQDSVGSPCSRVGEEEHVYSF
+PNKQKSAEPSPTVMSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPL
+YGVPETNSPLGGKAGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQG
+EMSSPQRVTSTQQQTRISASSATRELDELMASLSDFKFMAQGKTGSSSPPGGPPKPGSQL
+DSMLGSLQSDLNKLGVATVAKGVCGACKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSR
+NFFERDGQPYCEKDYHNLFSPRCYYCNGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEG
+FHEKDGKAYCRKDYFDMFAPKCGGCARAILENYISALNTLWHPECFVCRECFTPFVNGSF
+FEHDGQPYCEVHYHERRGSLCSGCQKPITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFK
+EQNDKPYCQNCFLKLFC
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+TILDPLDQWQPSSSRFIHQQPQSSSPVYGSSAKTSSVSNPQDSVGSPCSRVGEEEHVYSF
+PNKQKSAEPSPTVMSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPL
+YGVPETNSPLGGKAGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQG
+EMSSPQRVTSTQQQTRISASSATRELDELMASLSDFKGSWPLEEVVLLVSISSSVQEGEK
+YPHPCAARHRTPSLRSPDQPPPCPQFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLN
+KLGVATVAKGVCGACKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCE
+KDYHNLFSPRCYYCNGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRK
+DYFDMFAPKCGGCARAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVH
+YHERRGSLCSGCQKPITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCF
+LKLFC
+MSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPLYGVPETNSPLGGK
+AGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQGEMSSPQRVTSTQQ
+QTRISASSATRELDELMASLSDFKFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLNK
+LGVATVAKGVCGACKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCEK
+DYHNLFSPRCYYCNGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRKD
+YFDMFAPKCGGCARAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVHY
+HERRGSLCSGCQKPITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCFL
+KLFC
+
+
+6) Create a file with only the first isoform (including header and sequence)
+
+grep -A 1000 "^>sp|P49023|PAXI_HUMAN " paxillin.fasta | grep -B 1000 "^>sp|P49023-2" | grep -v "^>sp|P49023-2" >firstisoform.fasta
+
+RESPUESTA: 
+
+>sp|P49023|PAXI_HUMAN Paxillin OS=Homo sapiens OX=9606 GN=PXN PE=1 SV=3
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+TILDPLDQWQPSSSRFIHQQPQSSSPVYGSSAKTSSVSNPQDSVGSPCSRVGEEEHVYSF
+PNKQKSAEPSPTVMSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPL
+YGVPETNSPLGGKAGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQG
+EMSSPQRVTSTQQQTRISASSATRELDELMASLSDFKIQGLEQRADGERCWAAGWPRDGG
+RSSPGGQDEGGFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLNKLGVATVAKGVCGA
+CKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCEKDYHNLFSPRCYYC
+NGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRKDYFDMFAPKCGGCA
+RAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVHYHERRGSLCSGCQK
+PITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCFLKLFC
+
+
+Otra alternativa: 
+
+wc -l paxillin.fasta 
+grep -A10 "^>sp|P49023|PAXI_HUMAN " paxillin.fasta > firstisoform.fasta
+
+7)Create a file with only the last isoform (including header and sequence)
+
+grep -A 1000 "^>sp|P49023-4|PAXI_HUMAN" paxillin.fasta >lastisoform.fasta
+
+RESPUESTA: 
+
+>sp|P49023-4|PAXI_HUMAN Isoform 4 of Paxillin OS=Homo sapiens OX=9606 GN=PXN
+MSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPLYGVPETNSPLGGK
+AGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQGEMSSPQRVTSTQQ
+QTRISASSATRELDELMASLSDFKFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLNK
+LGVATVAKGVCGACKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCEK
+DYHNLFSPRCYYCNGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRKD
+YFDMFAPKCGGCARAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVHY
+HERRGSLCSGCQKPITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCFL
+KLFC
+
+
+8) Create a file with the first line of each sequence (line following the header). Remember that grep can give you lines before and/or after the match. However, when you use these options, grep adds lines containing ‘--' to separate the matches. To remove them, use: 
+grep -v "\-\-". Notice that ‘-‘ is a special character; therefore, we need to indicate this (with the “\” symbol.
+
+grep -E "^MDD|^MST" paxillin.fasta >firtslines.fasta 
+
+RESPUESTA: 
+
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+MSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPLYGVPETNSPLGGK
+
+
+9) Compare the first line of all sequences.
+
+uniq -c firstlines.fasta 
+
+3 MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNG
+1 MSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPLYGVPETNSPLGGK
+
+
+b)Now click on Format at the top of the page and next on Text. Copy the output to a file paxillin.txt
+
+10) Extract the lines that start with “OC”. From these lines, you should be able to obtain the following string“Eukaryota-Metazoa-Chordata-Craniata-Vertebrata-Euteleostomi-Mammalia-Eutheria Euarchontoglires-Primates-Haplorrhini-Catarrhini-Hominidae- Homo.” In one line.
+
+grep '^OC' paxillin.txt | sed 's/OC //' | sed 's/;/-/g' | tr -d '\n'
+
+RESPUESTA: 
+
+
+Eukaryota- Metazoa- Chordata- Craniata- Vertebrata- Euteleostomi- Mammalia-  Eutheria- Euarchontoglires- Primates- Haplorrhini- Catarrhini- Hominidae-  Homo.
+
+
+11)Create a file that lists all determined PDB structures of Paxillin. The file should have the format:
+
+grep 'PDB;' paxillin.txt | cut -d ';' -f2,3 | tr -d ' ' 
+
+RESPUESTA: 
+
+
+1OW6;X-ray
+1OW7;X-ray
+1OW8;X-ray
+2K2R;NMR
+2O9V;X-ray
+2VZD;X-ray
+2VZG;X-ray
+2VZI;X-ray
+3GM1;X-ray
+3PY7;X-ray
+3RQE;X-ray
+3RQF;X-ray
+3RQG;X-ray
+3U3F;X-ray
+4EDN;X-ray
+4R32;X-ray
+4XGZ;X-ray
+4XH2;X-ray
+5UWH;X-ray
+6IUI;X-ray
+6PW8;X-ray
+6U4M;NMR
+6U4N;NMR
+7QB0;NMR
+
+
+12) Get the ranges and names for the domains in this protein. Ranges are in lines starting with “FT DOMAIN”. The desired output should look like:
+
+grep "^FT   DOMAIN" paxillin.txt | sed 's/^FT   DOMAIN *//' >rangos.txt 
+grep "LIM zinc-binding" paxillin.txt | cut -d\" -f2 > nombres.txt
+paste -d'\n' rangos.txt nombres.txt > dominios_intercalados.txt
+
+RESPUESTA: 
+
+356..415
+LIM zinc-binding 1
+416..473
+LIM zinc-binding 2
+474..533
+LIM zinc-binding 3
+534..591
+LIM zinc-binding 4
+
+
+13) Extract the canonical sequence to a file paxillin.seq that contains the sequence with no header, no spaces and in one single line (the line will be very long, and it will not fit your screen, so apparently it will look as more than one line)
+
+grep -A1000 "^SQ" paxillin.txt > canonicalseq.txt
+wc canonicalseq.txt 
+sed '1d;12d' canonicalseq.txt | tr -d ' \n' > canonicalseqdef.txt
+
+RESPUESTA: 
+
+MDDLDALLADLESTTSHISKRPVFLSEETPYSYPTGNHTYQEIAVPPPVPPPPSSEALNGTILDPLDQWQPSSSRFIHQQPQSSSPVYGSSAKTSSVSNPQDSVGSPCSRVGEEEHVYSFPNKQKSAEPSPTVMSTSLGSNLSELDRLLLELNAVQHNPPGFPADEANSSPPLPGALSPLYGVPETNSPLGGKAGPLTKEKPKRNGGRGLEDVRPSVESLLDELESSVPSPVPAITVNQGEMSSPQRVTSTQQQTRISASSATRELDELMASLSDFKIQGLEQRADGERCWAAGWPRDGGRSSPGGQDEGGFMAQGKTGSSSPPGGPPKPGSQLDSMLGSLQSDLNKLGVATVAKGVCGACKKPIAGQVVTAMGKTWHPEHFVCTHCQEEIGSRNFFERDGQPYCEKDYHNLFSPRCYYCNGPILDKVVTALDRTWHPEHFFCAQCGAFFGPEGFHEKDGKAYCRKDYFDMFAPKCGGCARAILENYISALNTLWHPECFVCRECFTPFVNGSFFEHDGQPYCEVHYHERRGSLCSGCQKPITGRCITAMAKKFHPEHFVCAFCLKQLNKGTFKEQNDKPYCQNCFLKLFC
+
+14) Get the lines that contain NCBI Reference Sequences (RefSeq). Create a file containing
+only the protein sequence identifiers from these lines, one per line.
+
+grep "^DR   RefSeq" paxillin.txt >Refseq.text
+grep -o -E "NP_[0-9]+\.[0-9]+|XP_[0-9]+\.[0-9]+" protein_id.txt
+
+RESPUESTA: 
+
+NP_001074324.1
+NP_001230685.1
+NP_002850.2
+NP_079433.3
+XP_016875232.1
+
+
+
+4.NCBI
+
+15) Extract the sequence in DNA alphabet. Put it in a new file with the format
+
+grep -A1000 ORIGIN sequence.gb | grep -v -E "ORIGIN|//" | tr -d " 0-9\n" > sequence_dna.txt
+
+RESPUESTA: 
+
+aaaagttgcggggcatagacgagcgccccgggacgcagctagcgcgaccctgagccggcgcccgtggtccggccatggacgacctcgacgccctgctggcggacttggagtctaccacctcccacatctccaaacggcctgtgttcttgtcggaggagaccccctactcatacccaactggaaaccacacataccaggagattgccgtgccaccccccgtccccccacccccgtccagcgaggccctcaatggcacaatccttgaccccttagaccagtggcagcccagcggctcccgattcatccaccagcagcctcagtcctcatcacctgtgtacggctccagtgccaaaacttccagtgtctccaaccctcaggacagtgttggctctccgtgctcccgagtgggtgaggaggagcacgtctacagcttccccaacaagcagaaatcagctgagccttcacccaccgtaatgagcacgtccctgggcagcaacctttctgaactcgaccgcctgctgctggaactgaacgctgtacagcataacccgccaggcttccctgcagatgaggccaactcaagccccccgcttcctggggccctgagccccctctatggtgtcccagagactaacagccccttgggaggcaaagctgggcccctgacgaaagagaagcctaagcggaatgggggccggggcctggaggacgtgcggcccagtgtggagagtctcttggatgaactggagagctccgtgcccagccccgtccctgccatcactgtgaaccagggcgagatgagcagcccgcagcgcgtcacctccacccaacagcagacacgcatctcggcctcctctgccaccagggagctggacgagctgatggcttcgctgtcggatttcaagttcatggcccaggggaagacagggagcagctcaccccctggggggcccccgaagcccgggagccagctggacagcatgctggggagcctgcagtctgacctgaacaagctgggggtcgccacagtcgccaaaggagtctgcggggcctgcaagaagcccatcgccgggcaggttgtgaccgccatggggaagacgtggcaccccgagcacttcgtctgcacccactgccaggaggagatcggatcccggaacttcttcgagcgggatggacagccctactgtgaaaaggactaccacaacctcttctccccgcgctgctactactgcaacggccccatcctggataaagtggtgacagcccttgaccggacgtggcaccctgaacacttcttctgtgcacagtgtggagccttctttggtcccgaagggttccacgagaaggacggcaaggcctactgtcgcaaggactacttcgacatgttcgcacccaagtgtggcggctgcgcccgggccatcctggagaactatatctcagccctcaacacgctgtggcatcctgagtgctttgtgtgccgggaatgcttcacgccattcgtgaacggcagcttcttcgagcacgacgggcagccctactgtgaggtgcactaccacgagcggcgcggctcgctgtgttctggctgccagaagcccatcaccggccgctgcatcaccgccatggccaagaagttccaccccgagcacttcgtctgtgccttctgcctcaagcagctcaacaagggcaccttcaaggagcagaacgacaagccttactgtcagaactgcttcctcaagctcttctgctaggtgccctgcccctgtctctgccccccttccccagccagcatccccaactgcgactgtgacctagagacttcacccgggggtgaaggggtaaacccgactgaaactggaacccttgtcctccgctggtgcgggatggacagagggccgtgaggggtccccctgcttgtcttcacccctgccagagcctctgggccccctcctccctcctgtagctctccctaggctgcccactctccatcctccccaggggtagaggctgggggctccaccccagcccatgtacgtccccacgaactggcctggccagcaccccacactggagccatctcttcctcatatttcagcagtgcagccggggggcagggaagggcaggcagggtctgttggggtctctttttatccttattcctcccccgacctaattgtctttgttctgtgattattgggggacacccggctccctccagacaatgccagcataaatccatccatccaaaggcagagaaccaaaggggccatggaaggttctctgtgctcctcctacccttccagtgccctaggcctggcgactgcccctgccttttagacccgcactccccttttatacctgctcttgttctactgagaaaagcctctccagcaataatgttttctagtcacttcctccgtctccgggacggcgtgcctggacactgtccgactttgatagatttctacactgaggttgaattcatatcgcctgagatgttttacttctctatacaccatgattttgtagagatattaaagacgttcccttttgtatctcttcttcatcaccgccactgggccttcactgatggtgtctggtgtgtagattgctttgtctgtggggtggggtggggaagcaatatgtattttattgtttcttagcacaagcaggtgtgctgggagcagctctgtgactccccctctttcacttcatagctcccaggactgttttataaactgctgctatttggaaaccccttctttacttcccaggccagcaagccttcactgaaactggttgaagagtgttgcacccttttgggcctagaattctgaactttatctgttctgtttctgtgggaggagaaggggaagtatgttttggggggctgcttcctgtctgagtaagccctcaggagcctcttgctcccctgtgaacccctgaaccttctgagcccccctgcttctatggggctctctcttctgccttctcaggaaagctgtgtctgattttggccatcaggactctgacgtctctttggtcttgttgatttacctctgggcatatcccttccccagatctgctcctcccctttcacaggtgggatcggcactcagggggtctggaaagaaggtcataagggagcatgataggatttggggcagagggacaggctcctctggggaaaccccccagagctctttaccaaggatgaaagaggagccaggccttgggctcctgatgaccagaaaggggccaccggggtctaatggtgacagtccaaaccactccactggcctcctggcagaagccgagtgtgctggggtctccgaagagggtccctcctttttgggggaaggtcagcccagcccctccaaaggtctgatgtctccactttcacccgcaggccttaccgctctgtttatagtgacccaccctagatcttccccaagagggactggggtttctggggtccattctctgagtcagtggttatttgaaaatttgattttgattttattttttctctgtaaacttccaagctggcttttcccatttcaattcctgtgatttatgccaataaagtttgcccatg
+
+
+16) Convert the previous sequence to RNA alphabet and uppercase characters:
+
+tr 't' 'u' < sequence_dna.txt | tr 'a-z' 'A-Z' > sequence_rna.txt
+
+RESPUESTA:
+
+AAAAGUUGCGGGGCAUAGACGAGCGCCCCGGGACGCAGCUAGCGCGACCCUGAGCCGGCGCCCGUGGUCCGGCCAUGGACGACCUCGACGCCCUGCUGGCGGACUUGGAGUCUACCACCUCCCACAUCUCCAAACGGCCUGUGUUCUUGUCGGAGGAGACCCCCUACUCAUACCCAACUGGAAACCACACAUACCAGGAGAUUGCCGUGCCACCCCCCGUCCCCCCACCCCCGUCCAGCGAGGCCCUCAAUGGCACAAUCCUUGACCCCUUAGACCAGUGGCAGCCCAGCGGCUCCCGAUUCAUCCACCAGCAGCCUCAGUCCUCAUCACCUGUGUACGGCUCCAGUGCCAAAACUUCCAGUGUCUCCAACCCUCAGGACAGUGUUGGCUCUCCGUGCUCCCGAGUGGGUGAGGAGGAGCACGUCUACAGCUUCCCCAACAAGCAGAAAUCAGCUGAGCCUUCACCCACCGUAAUGAGCACGUCCCUGGGCAGCAACCUUUCUGAACUCGACCGCCUGCUGCUGGAACUGAACGCUGUACAGCAUAACCCGCCAGGCUUCCCUGCAGAUGAGGCCAACUCAAGCCCCCCGCUUCCUGGGGCCCUGAGCCCCCUCUAUGGUGUCCCAGAGACUAACAGCCCCUUGGGAGGCAAAGCUGGGCCCCUGACGAAAGAGAAGCCUAAGCGGAAUGGGGGCCGGGGCCUGGAGGACGUGCGGCCCAGUGUGGAGAGUCUCUUGGAUGAACUGGAGAGCUCCGUGCCCAGCCCCGUCCCUGCCAUCACUGUGAACCAGGGCGAGAUGAGCAGCCCGCAGCGCGUCACCUCCACCCAACAGCAGACACGCAUCUCGGCCUCCUCUGCCACCAGGGAGCUGGACGAGCUGAUGGCUUCGCUGUCGGAUUUCAAGUUCAUGGCCCAGGGGAAGACAGGGAGCAGCUCACCCCCUGGGGGGCCCCCGAAGCCCGGGAGCCAGCUGGACAGCAUGCUGGGGAGCCUGCAGUCUGACCUGAACAAGCUGGGGGUCGCCACAGUCGCCAAAGGAGUCUGCGGGGCCUGCAAGAAGCCCAUCGCCGGGCAGGUUGUGACCGCCAUGGGGAAGACGUGGCACCCCGAGCACUUCGUCUGCACCCACUGCCAGGAGGAGAUCGGAUCCCGGAACUUCUUCGAGCGGGAUGGACAGCCCUACUGUGAAAAGGACUACCACAACCUCUUCUCCCCGCGCUGCUACUACUGCAACGGCCCCAUCCUGGAUAAAGUGGUGACAGCCCUUGACCGGACGUGGCACCCUGAACACUUCUUCUGUGCACAGUGUGGAGCCUUCUUUGGUCCCGAAGGGUUCCACGAGAAGGACGGCAAGGCCUACUGUCGCAAGGACUACUUCGACAUGUUCGCACCCAAGUGUGGCGGCUGCGCCCGGGCCAUCCUGGAGAACUAUAUCUCAGCCCUCAACACGCUGUGGCAUCCUGAGUGCUUUGUGUGCCGGGAAUGCUUCACGCCAUUCGUGAACGGCAGCUUCUUCGAGCACGACGGGCAGCCCUACUGUGAGGUGCACUACCACGAGCGGCGCGGCUCGCUGUGUUCUGGCUGCCAGAAGCCCAUCACCGGCCGCUGCAUCACCGCCAUGGCCAAGAAGUUCCACCCCGAGCACUUCGUCUGUGCCUUCUGCCUCAAGCAGCUCAACAAGGGCACCUUCAAGGAGCAGAACGACAAGCCUUACUGUCAGAACUGCUUCCUCAAGCUCUUCUGCUAGGUGCCCUGCCCCUGUCUCUGCCCCCCUUCCCCAGCCAGCAUCCCCAACUGCGACUGUGACCUAGAGACUUCACCCGGGGGUGAAGGGGUAAACCCGACUGAAACUGGAACCCUUGUCCUCCGCUGGUGCGGGAUGGACAGAGGGCCGUGAGGGGUCCCCCUGCUUGUCUUCACCCCUGCCAGAGCCUCUGGGCCCCCUCCUCCCUCCUGUAGCUCUCCCUAGGCUGCCCACUCUCCAUCCUCCCCAGGGGUAGAGGCUGGGGGCUCCACCCCAGCCCAUGUACGUCCCCACGAACUGGCCUGGCCAGCACCCCACACUGGAGCCAUCUCUUCCUCAUAUUUCAGCAGUGCAGCCGGGGGGCAGGGAAGGGCAGGCAGGGUCUGUUGGGGUCUCUUUUUAUCCUUAUUCCUCCCCCGACCUAAUUGUCUUUGUUCUGUGAUUAUUGGGGGACACCCGGCUCCCUCCAGACAAUGCCAGCAUAAAUCCAUCCAUCCAAAGGCAGAGAACCAAAGGGGCCAUGGAAGGUUCUCUGUGCUCCUCCUACCCUUCCAGUGCCCUAGGCCUGGCGACUGCCCCUGCCUUUUAGACCCGCACUCCCCUUUUAUACCUGCUCUUGUUCUACUGAGAAAAGCCUCUCCAGCAAUAAUGUUUUCUAGUCACUUCCUCCGUCUCCGGGACGGCGUGCCUGGACACUGUCCGACUUUGAUAGAUUUCUACACUGAGGUUGAAUUCAUAUCGCCUGAGAUGUUUUACUUCUCUAUACACCAUGAUUUUGUAGAGAUAUUAAAGACGUUCCCUUUUGUAUCUCUUCUUCAUCACCGCCACUGGGCCUUCACUGAUGGUGUCUGGUGUGUAGAUUGCUUUGUCUGUGGGGUGGGGUGGGGAAGCAAUAUGUAUUUUAUUGUUUCUUAGCACAAGCAGGUGUGCUGGGAGCAGCUCUGUGACUCCCCCUCUUUCACUUCAUAGCUCCCAGGACUGUUUUAUAAACUGCUGCUAUUUGGAAACCCCUUCUUUACUUCCCAGGCCAGCAAGCCUUCACUGAAACUGGUUGAAGAGUGUUGCACCCUUUUGGGCCUAGAAUUCUGAACUUUAUCUGUUCUGUUUCUGUGGGAGGAGAAGGGGAAGUAUGUUUUGGGGGGCUGCUUCCUGUCUGAGUAAGCCCUCAGGAGCCUCUUGCUCCCCUGUGAACCCCUGAACCUUCUGAGCCCCCCUGCUUCUAUGGGGCUCUCUCUUCUGCCUUCUCAGGAAAGCUGUGUCUGAUUUUGGCCAUCAGGACUCUGACGUCUCUUUGGUCUUGUUGAUUUACCUCUGGGCAUAUCCCUUCCCCAGAUCUGCUCCUCCCCUUUCACAGGUGGGAUCGGCACUCAGGGGGUCUGGAAAGAAGGUCAUAAGGGAGCAUGAUAGGAUUUGGGGCAGAGGGACAGGCUCCUCUGGGGAAACCCCCCAGAGCUCUUUACCAAGGAUGAAAGAGGAGCCAGGCCUUGGGCUCCUGAUGACCAGAAAGGGGCCACCGGGGUCUAAUGGUGACAGUCCAAACCACUCCACUGGCCUCCUGGCAGAAGCCGAGUGUGCUGGGGUCUCCGAAGAGGGUCCCUCCUUUUUGGGGGAAGGUCAGCCCAGCCCCUCCAAAGGUCUGAUGUCUCCACUUUCACCCGCAGGCCUUACCGCUCUGUUUAUAGUGACCCACCCUAGAUCUUCCCCAAGAGGGACUGGGGUUUCUGGGGUCCAUUCUCUGAGUCAGUGGUUAUUUGAAAAUUUGAUUUUGAUUUUAUUUUUUCUCUGUAAACUUCCAAGCUGGCUUUUCCCAUUUCAAUUCCUGUGAUUUAUGCCAAUAAAGUUUGCCCAUG

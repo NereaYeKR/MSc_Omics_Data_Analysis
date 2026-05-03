@@ -1,0 +1,11 @@
+{% extends "layout.html" %}
+{% block body %}
+
+<h2>GC Content Calculator</h2>
+
+<form action="/gc_results" method="POST">
+    <textarea name="input_seq" rows="10" cols="60"></textarea><br><br>
+    <input type="submit" value="Compute GC content">
+</form>
+
+{% endblock %}

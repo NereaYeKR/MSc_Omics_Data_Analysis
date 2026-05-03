@@ -1,0 +1,18 @@
+{% extends "layout.html" %}
+{% block body %}
+
+<h2>Sequence Alignment Score Result</h2>
+
+<p>Sequence 1: {{ seq1 }}</p>
+<p>Sequence 2: {{ seq2 }}</p>
+<p>Match score: {{ match }}</p>
+<p>Mismatch score: {{ mismatch }}</p>
+<h3>Alignment Score: {{ score }}</h3>
+
+<a href="/score_input">Try another sequence</a>
+
+{% endblock %}
+
+
+
+

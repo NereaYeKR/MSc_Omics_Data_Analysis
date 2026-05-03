@@ -1,0 +1,251 @@
+---
+title: "Comparative Metagenomic Analysis of Gut Microbiota"
+author: "Nerea Ye"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+library(knitr)
+library(phyloseq)
+library(dplyr)
+library(ggpubr)
+library(ggplot2)
+library(vegan)
+library(Hmisc)
+library(RColorBrewer)
+library(corrplot)
+```
+
+```{r, echo = FALSE, results= 'hide'}
+
+setwd("/Users/nereaye/Desktop/Uvic/3. Aplicaciones/3. Metagenómica/Ejercicio Final Metagenómica")
+
+#Load the necessary data
+load("phyloseq_object_diet.RData")
+phy <- phyloseq_object_diet
+
+# Get some information
+ntaxa(phy)
+nsamples(phy)
+length(unique(tax_table(phy)[, "Species"]))
+sample_variables(phy)
+head(sample_data(phy))
+```
+
+## Introduction
+
+An exploratory analysis of gut microbiota data is conducted using the file “phyloseq_object_diet.RData”. This dataset contains information from **38 patients**, integrating microbial abundance data, taxonomic classification, and host metadata. The abundance matrix includes **230 OTUs** distributed across the individuals, while the taxonomic information allows the identification of microorganisms at different hierarchical levels.
+
+In addition, the metadata comprise relevant participant variables such as **sex, age, obesity status, and dietary type**, enabling the investigation of associations between gut microbiota composition and these clinical and dietary characteristics.
+
+## Task 1: Differential Abundance Analysis
+
+The objective is to identify differentially abundant species between dietary groups using the Wilcoxon test, with results visualized through faceted boxplots.
+
+```{r,echo=FALSE}
+
+#OTUs belonging to the same species are grouped together.
+
+ps_species <- tax_glom(phy, taxrank = "Species", NArm = FALSE)
+
+# Transform from phyloseq object to long table
+df_sp <- psmelt(ps_species)
+
+#Apply non-parametric Wilcoxon test
+
+res <- compare_means(Abundance ~ Diet, data = df_sp, group.by = "Species", paired = FALSE)
+
+# Get features with significant p-value < 0.05
+
+sign_res <- res[res$p < 0.05, ]
+sign_res <- sign_res %>% arrange(p) # Ordered by p-value, for better 
+sign_res %>%
+  select(Species, p, p.signif) %>%
+  kable(digits = 6, caption = "Significant Microbial Species Identified by Wilcoxon Test")
+```
+
+After performing the analysis, it can be observed that, of the initial **230 species, 11 exhibited statistically significant differences** between dietary groups (p \< 0.05), with the **most significant** being ***Bilophila wadsworthia*** (8.28 x 10e-4), ***Bacteroides vulgatus*** (1.67x 10e-3), and ***Clostridium scindens*** (2.98 x 10e-3).
+
+These results indicate that diet exerts a **selective pressure on specific taxa** rather than inducing global changes in the gut microbiota, consistent with previous reports demonstrating that dietary interventions modulate microbial composition in a targeted and functional manner (Zöchling et al., 2025).
+
+```{r,echo=FALSE}
+
+# Subset significant bacteria in long table
+sub_DA <- merge(df_sp, sign_res['Species'])
+sub_DA$Species_Clean <- gsub("_", " ", sub_DA$Species) #To remove _
+sub_DA$Diet_Clean <- gsub("_", " ", sub_DA$Diet) #To remove _
+
+#Create a boxplots by species, comparing abundance between diets
+dif_species <- ggplot(sub_DA, aes(x = Diet_Clean, y = Abundance, fill = Diet_Clean)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  geom_jitter(width = 0.2, alpha = 0.5, size = 1) +
+  facet_wrap(~Species_Clean, scales = "free_y", ncol = 4) +
+  xlab("") +
+  ylab(" Abundance") +
+  scale_fill_manual(values = c("indianred3", "dodgerblue2"), name = "Diet") +
+  stat_compare_means(method = "wilcox.test", label = "p.format", label.y.npc = "top", vjust = 1) +
+  theme_bw() +
+  theme(strip.text = element_text(face = "italic", size = 6),
+        axis.text.x = element_text(angle = 0, hjust = 0.5),
+        legend.position = "bottom") +
+  labs(caption = "Figure 1: Differentially Abundant Species")  
+
+dif_species
+```
+
+The boxplots reveal clear differences in the **relative abundance of species** according to diet. **High-fat diets** are characterized by an increased presence of ***Bacteroides fragilis, Bacteroides vulgatus, Bilophila wadsworthia,** and **Clostridium scindens***, which correspond to the lowest **p-values** and, therefore, the most statistically robust differences. These species are associated with bile tolerance and bile acid metabolism, reflecting functional adaptations to a high-fat intake. In particular, ***B. wadsworthia*** has been linked to **intestinal inflammation and altered bile acid** metabolism induced by Western-style diets (Natividad et al., 2018), while ***C. scindens and B. vulgatus*** participate in the **transformation of primary into secondary bile acids**, modulating gut microbial composition and function (Heinken et al., 2019; David et al., 2014).
+
+In contrast, **high-fiber** diets are associated with an increased abundance of ***Bifidobacterium longum, Eggerthella lenta, Eubacterium eligens, Eubacterium rectale, Faecalibacterium prausnitzii,*** **and *Roseburia species*.** These taxa constitute a functional group of saccharolytic bacteria specialized in the fermentation of complex carbohydrates and the production of short-chain fatty acids (SCFAs). These bacteria promote intestinal homeostasis, immune modulation, and counteract the pro-inflammatory effects of high-fat diets.
+
+Overall, the results suggest that diet exerts a selective and functional effect on the gut microbiota: fat intake selects for bile-tolerant and potentially pro-inflammatory taxa, whereas fiber intake favors fermentative bacteria associated with metabolic benefits and gut protection. This is consistent with previous evidence indicating that dietary interventions can rapidly and reproducibly alter microbial composition, reflecting both functional adaptations and impacts on host health (David et al., 2014; Zöchling et al., 2025).
+
+\newpage
+
+## Task 2: Beta Diversity and Community-Level Analysis
+
+The objective is to assess the similarity and dissimilarity of bacterial communities between dietary groups by computing Bray–Curtis distances, performing a Principal Coordinates Analysis (PCoA) for visualization, and evaluating statistical significance using PERMANOVA, in order to relate the observed clustering patterns to diet associated microbiome shifts.
+
+```{r,echo=FALSE}
+
+# Perform PCoA ordination analysis based on Bray-Curtis distances
+bray_pcoa <- ordinate(physeq = phy, method = "PCoA", distance = "bray")
+
+# Plot PCoA
+plot_ordination(physeq = phy,
+                ordination = bray_pcoa, color = "Diet") +
+  scale_color_manual(values = c("indianred3", "dodgerblue2")) +
+  geom_point(size = 3) +
+  theme_bw() +
+  labs(caption = "Figure 2: PCoA (Bray-Curtis) by Diet") 
+```
+
+The PCoA plot reveals a visual separation between the two dietary groups. Individuals consuming a high-fiber diet (blue) tend to cluster towards the upper left, whereas those consuming a high-fat diet (red) are more dispersed towards the lower right. Together, the two axes explain **40.7% of the total variation**.
+
+Although some overlap is observed, likely due to high inter-individual variability, as reported by Flores et al. (2014), the groups still exhibit distinguishable patterns, suggesting that diet influences the overall structure of the microbial community.
+
+Statistical differences between groups are evaluated using the **PERMANOVA test.**
+
+```{r,echo=FALSE}
+# Estimate statistical differences using PERMANOVA
+perma_bray <- phyloseq::distance(phy, method = "bray")
+sampledf <- data.frame(sample_data(phy))
+set.seed(12345) #NEREA:To prevent a different p-value from being output every time you run RUN in the .rmd
+perma_res <- adonis2(perma_bray ~ Diet,
+        data = sampledf, paired=FALSE)
+kable(perma_res, 
+      digits = 3,                       
+      caption = "PERMANOVA (Bray-Curtis) test results by Diet")
+```
+
+The test indicates that diet has a **significant effect** (p = 0.031). However, the **R2 is low (0.052)**, indicating that diet alone explains only 5.2% of the variation among samples.
+
+\newpage
+
+Therefore, a multivariate model adjustment is applied to assess whether the R2 value improves.
+
+To evaluate whether the model improves by including additional variables such as age and obesity (sex is not included, as all participants are male), a new test is performed.
+
+```{r,echo=FALSE}
+set.seed(12345) #NEREA:To prevent a different p-value from being output every time you run RUN in the .rmd
+perma_res2 <- adonis2(perma_bray ~ Age + Obesity + Diet,
+                         data = sampledf,
+                         paired = FALSE,
+                         na.action = na.omit)
+kable(perma_res2, 
+      digits = 3,                       
+      caption = "PERMANOVA (Bray-Curtis) test results by Age, Obesity and Diet")
+```
+
+As shown in the table, the **statistical significance increased (p = 0.007)** and the **variance explained** by the model rose to **13.9%**, an increase of 8.7%. This indicates that differences in beta diversity are driven by the replacement of functionally distinct taxa.
+
+In high-fat diets, the community shifts towards bile-tolerant organisms such as *Bilophila wadsworthia and Bacteroides vulgatus* (identified in Task 1), whereas in high-fiber diets, it restructures towards fiber-fermenting taxa such as *Bifidobacterium* and *Faecalibacterium* (identified in Task 1).
+
+These findings are consistent with previous studies reporting that dietary interventions induce rapid and reproducible shifts in overall microbiome structure (David et al., 2014; Zöchling et al., 2025).
+
+\newpage
+
+## Task 3: Bacterial species–Community-level pathway correlations
+
+The objective is to assess the relationship between differentially abundant bacterial species (Task 1) and microbial functions, in order to identify significant associations, visualize them using a correlation matrix, and evaluate their potential diet-related functional implications.
+
+```{r, echo=FALSE, fig.width=8, fig.height=8}
+
+#Get sample x specie abundance table with reshape2::dcast. NEREA: SampleID is used and not PatientID (as in the class example), because the DA_MicrobialFunctions IDs are those of SampleID.
+
+DA_sp <- reshape2::dcast(sub_DA, SampleID ~ Species, value.var = "Abundance") 
+rownames(DA_sp) <- DA_sp$SampleID 
+DA_sp$SampleID <- NULL
+# Ensure numeric matrix/data.frame
+DA_sp[] <- lapply(DA_sp, as.numeric) 
+
+# Save significant species abundance in the working directory
+write.table(DA_sp, file = "DA_bacteria.txt", sep = "\t",
+row.names = TRUE,quote=FALSE)
+
+#Load Microbial Functions (File provided in moodle)
+
+DA_funcs <- read.table("DA_MicrobialFunctions.txt", header = TRUE, row.names = 1, sep = "\t", check.names = FALSE)
+
+# Merge discriminant taxa and pathway dataframes
+df_merge <- merge(DA_sp, DA_funcs,
+                  by = "row.names")
+rownames(df_merge) <- df_merge$Row.names
+df_merge$Row.names <- NULL
+df_merge = as.data.frame(df_merge)
+df_merge <- df_merge[, sapply(df_merge, is.numeric)]
+
+# Compute Spearman correlations 
+Mp <- rcorr(as.matrix(df_merge), type = "spearman")
+
+# We adjust indices to separate Bacteria from Functions in the graph
+n_bacterias <- ncol(DA_sp)
+n_total <- ncol(df_merge)
+
+#Visualize differentially abundant species and differentially abundant microbial functions (Plot)
+
+corrplot(Mp$r[1:n_bacterias, (n_bacterias+1):n_total], 
+         p.mat = Mp$P[1:n_bacterias, (n_bacterias+1):n_total],
+         insig = "label_sig",
+         tl.col = "black",
+         tl.srt = 45,
+         method = 'square',
+         sig.level = c(.001, .01, .05),
+         pch.cex = 1.2, 
+         pch.col = "white",
+         bg = 'snow',
+         col = brewer.pal(n = 10, name="PuOr"),
+         order = "original",   
+         outline = TRUE,
+         tl.cex = 0.7,
+         cl.cex = 0.8
+)
+```
+
+The correlation plot reveals two distinct blocks of bacteria according to diet. Species associated with high-fat diets - ***Bacteroides fragilis, Bacteroides vulgatus, Bilophila wadsworthia,*** and ***Clostridium scindens*** - are **positively correlated** with functions related to **taurine and cholesterol degradation** (Gérard, 2013).
+
+In contrast, bacteria linked to high-fiber diets  - ***Bifidobacterium longum, Eggerthella lenta, Eubacterium eligens, Eubacterium rectale, Faecalibacterium prausnitzii,***and ***Roseburia spp****.* - are primarily associated with **butyrate fermentation** (Holscher, 2017) and display **negative correlations** with functions characteristic of the high-fat diet group.
+
+\newpage
+
+Overall, these results indicate that taxonomic changes induced by diet correspond to coherent functional shifts at the microbial community level (David et al., 2014). High-fat diets select for communities specialized in the degradation of host-derived bile compounds, whereas high-fiber diets promote communities oriented towards the fermentation of dietary fibers and the production of protective metabolites such as butyrate.
+
+\newpage
+
+## Webgraphy
+
+Zöchling, A., Séneca, J., Pjevac, P., Auñon-Lopez, A., Zebeli, Q., Pignitter, M., & Duszka, K. (2025). Comparative analysis of dietary fiber impact on bile acid metabolism and gut microbiota composition in mice. npj Gut and Liver, 2(26). <https://doi.org/10.1038/s44355-025-00041-z>
+
+Natividad, J. M., Lamas, B., Pham, H. P., et al. (2018). Bilophila wadsworthia aggravates high-fat diet–induced metabolic dysfunctions in mice. Nature Communications, 9, Article 2802. <https://doi.org/10.1038/s41467-018-05249-7>
+
+Heinken, A., Ravcheev, D. A., Baldini, F., et al. (2019). Systematic assessment of secondary bile acid metabolism in gut microbes reveals distinct metabolic capabilities in inflammatory bowel disease. Microbiome, 7, Article 75. <https://doi.org/10.1186/s40168-019-0689-3>
+
+David, L. A., Maurice, C. F., Carmody, R. N., Gootenberg, D. B., Button, J. E., Wolfe, B. E., Ling, A. V., Devlin, A. S., Varma, Y., Fischbach, M. A., Biddinger, S. B., Dutton, R. J., & Turnbaugh, P. J. (2014). Diet rapidly and reproducibly alters the human gut microbiome. Nature, 505(7484), 559–563. <https://doi.org/10.1038/nature12820>
+
+Flores, G. E., Caporaso, J. G., Henley, J. B., Rideout, J. R., Domogala, D., Chase, J., Leff, J. W., Vázquez-Baeza, Y., Gonzalez, A., Knight, R., & Fierer, N. (2014). Temporal variability is a personalized feature of the human microbiome. Genome Biology, 15, 531. <https://doi.org/10.1186/s13059-014-0531-y>
+
+Gérard P. (2013). Metabolism of cholesterol and bile acids by the gut microbiota. Pathogens (Basel, Switzerland), 3(1), 14–24. <https://doi.org/10.3390/pathogens3010014>
+
+Holscher H. D. (2017). Dietary fiber and prebiotics and the gastrointestinal microbiota. Gut microbes, 8(2), 172–184. <https://doi.org/10.1080/19490976.2017.1290756>

@@ -1,0 +1,17 @@
+{% extends "layout.html" %}
+{% block body %}
+
+<h2>Compare Two Sequences</h2>
+
+<form action="/compare_two_seq_result" method="POST">
+    <label for="seq1">Sequence 1:</label><br>
+    <textarea name="seq1" rows="10" cols="60"></textarea><br><br>
+
+    <label for="seq2">Sequence 2:</label><br>
+    <textarea name="seq2" rows="10" cols="60"></textarea><br><br>
+
+    <input type="submit" value="Compare Sequences">
+</form>
+
+{% endblock %}
+

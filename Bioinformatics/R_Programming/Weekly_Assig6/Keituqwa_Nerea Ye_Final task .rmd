@@ -1,0 +1,562 @@
+---
+title: "Descriptive Analysis and Dynamic Exploration of the ADNI Baseline Cohort"
+author: "Nerea Ye"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: 
+  html_document:
+    highlight: default
+    theme: readable 
+    toc: yes 
+    toc_depth: 3
+    toc_float: TRUE
+---
+
+```{=html}
+<style type="text/css">
+
+h1.title {
+  color:darkred;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+
+library(readxl) #Load the package used to read Excel files
+library(dplyr) #Load the package used for data manipulation and filtering
+library(ggplot2)
+library(ggpubr)
+library(gtsummary)
+```
+
+### [Introduction]{style="color: navy"}
+
+The data analyzed in this report originate from the **Alzheimer’s Disease Neuroimaging Initiative (ADNI)**, a multicenter study aimed at improving the understanding of Alzheimer’s disease through the collection of clinical, demographic, genetic, neuropsychological, and biomarker information. (Alzheimer's Disease Neuroimaging Initiative, 2022)
+
+For the present study, only data corresponding to the **baseline (VISCODE)** from the initial cohort of 15,945 participants are considered.
+
+After applying this selection criterion, the final dataset comprises **2,404 individuals**, providing an initial overview of the clinical, cognitive, and biological status of the cohort at the beginning of the study.
+
+The dataset includes variables related to baseline clinical diagnosis, age, sex, years of education, APOE4 genotype, key Alzheimer’s disease biomarkers such as B-amyloid and phosphorylated TAU, as well as scores from the Mini-Mental State Examination (MMSE).
+
+Based on these data, this report presents a general description of the study sample and introduces an interactive application developed in Shiny, designed to facilitate the visual and dynamic exploration of the information.
+
+## [1.]{style="color: red"} [Descriptive analysis of the sample]{style="color: navy"}
+
+[**Section 1**]{style="color: navy"}
+
+```{r, results= 'hide'}
+setwd("/Users/nereaye/Desktop/Keituqwa/") 
+data <- read_excel("DataADNIMERGE.xlsx")
+dim(data)
+
+#The data is filtered and the type of variables is changed, as they were chr.
+
+filter_data <- data %>%
+  filter(VISCODE == "bl") %>%
+  select(ORIGPROT, DX.bl, AGE, PTGENDER, PTEDUCAT, APOE4, 
+         ABETA.bl, PTAU.bl, MMSE.bl) %>%
+  mutate(
+    # Qualitative variables 
+    ORIGPROT = factor(ORIGPROT,
+                      levels = c("ADNI1", "ADNIGO", "ADNI2",
+                                 "ADNI3"),
+                      ordered = TRUE),
+    DX.bl = factor(DX.bl,
+                   levels = c("CN", "SMC", "EMCI", "LMCI", "AD"),
+                   ordered = TRUE),
+    APOE4 = factor(APOE4,
+                   levels = c("0", "1", "2"),
+                   ordered = TRUE),
+    PTGENDER = as.factor(PTGENDER),
+    # Quantitative variables 
+    AGE = as.numeric(AGE),
+    PTEDUCAT = as.numeric(PTEDUCAT),
+    ABETA.bl = as.numeric(ABETA.bl),
+    PTAU.bl = as.numeric(PTAU.bl),
+    MMSE.bl = as.numeric(MMSE.bl)
+  )
+
+dim(filter_data)
+
+#To verify that it matches the original data: 
+
+sum(data$VISCODE == "bl", na.rm = TRUE)
+```
+
+After filtering the dataset to baseline observations and selecting the variables specified in the study design, the final analytical dataset consists of 2,404 individuals and 9 variables
+
+```{r}
+head <- head(filter_data)
+kableExtra::kable(head) 
+```
+
+This section presents a descriptive analysis of the filtered dataset. Categorical variables are summarized using frequency tables, whereas continuous variables are described using summary statistics. Graphical representations are subsequently provided to facilitate the interpretation and comparison of the distributions across variables.
+
+-   For **qualitative variables:**
+
+```{r}
+tbl_summary <- tbl_summary(
+  filter_data[, c("ORIGPROT", "DX.bl", "PTGENDER", "APOE4")],
+  type = all_categorical() ~ "categorical",
+  statistic = all_categorical() ~ "{n} ({p}%)",
+  missing = "ifany",          
+  missing_text = "NA"     
+) %>%
+  modify_header(
+    label = "**Variable**",
+    stat_0 = "**N = {N}**"
+  ) %>%
+  modify_caption("**Table 1. Frequency Table**")
+
+tbl_summary
+```
+
+It is observed that participants are recruited across different study phases with a comparable representation in **ADNI1, ADNI2, and ADNI3**, with the exception of the **ADNIGO** phase, which contributes only **5.4%** of the sample.
+
+Regarding clinical classification, **46%** (EMCI and LMCI) already exhibit **cognitive impairment**, while **411 individuals** (20%) present a **diagnosis of Alzheimer’s disease** (AD).
+
+With respect to sex distribution, **the sample is balanced**, consisting of 1,141 women (47%) and 1,263 men (53%).
+
+Finally, concerning genetic risk, the most frequent genotype corresponds to **non-carriers of the APOE4 allele (54%)**, whereas **9.5%** of the sample are **homozygous** carriers (two E4 alleles). This latter group is of particular clinical relevance, as it is associated with a substantially increased risk of developing Alzheimer’s disease and an earlier onset of symptoms.
+
+```{r}
+# ORIGPROT 
+
+p1 <- ggplot(filter_data, aes(x = ORIGPROT, fill = ORIGPROT)) +
+  geom_bar() +
+  scale_fill_manual(values = c("ADNI1" = "darkseagreen1",
+                               "ADNIGO" = "lightsalmon",
+                               "ADNI2" = "lightskyblue1",
+                               "ADNI3" = "plum1")) +
+  labs(x = "ADNI Cohort", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# DX.bl
+
+p2 <- ggplot(filter_data, aes(x = DX.bl, fill = DX.bl)) +
+  geom_bar() +
+  scale_fill_manual(values = c("CN" = "khaki1",
+                               "SMC"= "orange", 
+                               "EMCI" = "moccasin", 
+                               "LMCI" = "peru", 
+                               "AD" = "indianred1",
+                               "NA" = "slategrey")) +
+  labs(x = "Diangosis", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")  
+
+# PTGENDER 
+
+p3 <- ggplot(filter_data, aes(x = PTGENDER, fill = PTGENDER)) +
+  geom_bar() +
+  scale_fill_manual(values = c("Female" = "pink",
+                               "Male" = "lightblue")) +
+  labs(x = "Gender", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# APOE4 
+
+p4 <- ggplot(filter_data, aes(x = APOE4, fill = APOE4)) +
+  geom_bar() +
+  scale_fill_manual(values = c("0" = "salmon1",
+                               "1" = "cadetblue3",
+                               "2" = "gold1",
+                               "NA" = "slategrey")) +
+  labs(x = "Genotype for APOE4", y = "Count") +
+  theme_minimal() + 
+  theme(legend.position = "none")  
+
+combined <- ggarrange(p1, p2, p3, p4,
+                      ncol = 2, nrow = 2)
+
+print(combined)
+```
+
+-   For **quantitative variables:**
+
+```{r}
+stat_paramt <- function(x) {
+  c(Mean     = round(mean(x, na.rm = TRUE), 2),
+    SD       = round(sd(x, na.rm = TRUE), 2),
+    Median   = round(median(x, na.rm = TRUE), 2),
+    IQR      = round(IQR(x, na.rm = TRUE), 2),
+    Min      = round(min(x, na.rm = TRUE), 2),
+    Q1       = round(quantile(x, 0.25, na.rm = TRUE, names = FALSE), 2),
+    Q3       = round(quantile(x, 0.75, na.rm = TRUE, names = FALSE), 2),
+    Max      = round(max(x, na.rm = TRUE), 2),
+    Variance = round(var(x, na.rm = TRUE), 2))
+}
+
+table_summary2 <- as.data.frame(t(sapply(filter_data[, c("AGE", "PTEDUCAT", "ABETA.bl", "PTAU.bl", "MMSE.bl")],
+  stat_paramt
+)))
+
+kableExtra::kable(table_summary2, 
+                  caption = "**Table 2. Statistical summary**") %>%
+  kableExtra::kable_styling()
+```
+
+The sample presents a mean age of **72.96 years** (SD = 7.36), with a range spanning from **50.4 to 91.4 years.**
+
+Regarding educational attainment, participants have an average of **16.05 years of formal education**, suggesting a medium-to-high socioeducational level within the study cohort.
+
+Concerning cerebrospinal fluid biomarkers, **beta-amyloid (ABETA.bl)** levels exhibit considerable dispersion, with a mean of **846.25 pg/mL**, whereas **phosphorylated tau (PTAU.bl)** presents an average value of **27.65 pg/mL**
+
+Finally, global cognitive performance assessed using the **Mini-Mental State Examination (MMSE.bl)** shows a mean score of **27.37 out of 30** however, the median of **28** and the minimum value of **16** reflect the inclusion of participants with varying degrees of cognitive impairment already present at baseline.
+
+```{r}
+# MMSE.bl 
+p5 <- ggplot(filter_data, aes(y = MMSE.bl)) +
+  geom_boxplot(fill = "plum") +
+  labs(title = "MMSE", x = "", y = "Score (0-30)") +
+  theme_minimal()
+
+#PTAU.bl
+p6 <- ggplot(filter_data, aes(y = PTAU.bl)) +
+  geom_boxplot(fill = "gold") +
+  labs(title = "pTau levels", x = "", y = "pg/mL") +
+  theme_minimal()
+
+#ABETA.bl
+
+p7 <- ggplot(filter_data, aes(y = ABETA.bl)) +
+  geom_boxplot(fill = "lightcoral") +
+  labs(title = "Amyloid-beta levels", x = "", y = "pg/mL") +
+  theme_minimal()
+
+#PTEDUCAT
+
+p8 <- ggplot(filter_data, aes(y = PTEDUCAT)) +
+  geom_boxplot(fill = "lightgreen") +
+  labs(title = "Education", x = "", y = "Years") +
+  theme_minimal()
+
+#AGE
+
+p9 <- ggplot(filter_data, aes(y = AGE)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Age", x = "", y = "Years") +
+  theme_minimal()
+
+combined_plot <- ggarrange(p5, p6, p7, p8, p9,
+                          ncol = 2, nrow = 3)
+
+print(combined_plot)
+```
+
+## [2.]{style="color: red"} [Shiny App]{style="color: navy"}
+
+### [2.1]{style="color: red"} [Overview of the application]{style="color: navy"}
+
+The Shiny application facilitates the exploration and visualization of baseline data from the **ADNIMERGE dataset.**
+
+Its main goal is to allow inspection of the data structure, visualization of associations between variables, and interactive exploration of the dataset. The application supports both descriptive and exploratory analyses commonly performed in ADNI studies.
+
+The application has been deployed using **shinyapps.io.**
+
+### [2.2]{style="color: red"} [Application structure]{style="color: navy"}
+
+The application is organized into five main tabs, each focusing on a different type of visualization or functionality.
+
+Each tab progressively guides exploration from a general overview of the dataset to more detailed and interactive analyses.
+
+Each of the tabs is explained below.
+
+### [2.3]{style="color: red"} [Tabs and features]{style="color: navy"}
+
+-   [**Tab 1:**]{style="color: red"} [**Introduction**]{style="color:navy"}
+
+This tab presents the purpose of the application and explains the functionality of each tab. The displayed information is defined in a Markdown (.md) file (Keituqwa_Intro.md) and integrated into the interface using the includeMarkdown() function.
+
+This section provides guidance on the application structure and the types of analyses that can be performed.
+
+**The code used in the UI:**
+
+I define what is inside the tab using "tabItem", and I set the "tabName", which is the name of the tab. In this case, it is called Introduction, and inside it there is an .md file.
+
+![](Tab1.png){width="518"}
+
+-   [**Tab 2:**]{style="color: red"} [**Static table**]{style="color: navy"}
+
+This section presents two static tables providing an overview of the dataset. The first table summarizes the qualitative variables, while the second displays the quantitative variables.
+
+**The code used in the UI:**
+
+I define the name of the tab, and with the command ""fluidRow"" I define that there are two boxes: a first one and a second one, both with a primary status so they appear in blue. In the first box, I use the "gt_output" command to display the frequency table created with the gtsummary package, while in the second box I use a more basic command, which is "tableOutput()".
+
+**The code used in the Server:**
+
+As in the previous section I defined two output tables, I now use the output\$ command. To refer to each table, the UI name and the Server name must be the same; otherwise, the connection will not be established.
+
+For the "static_freq_table", I use "render_gt" because the table was created with the gtsummary package. There I include code similar to that in section 1, but using "type = all_categorical() \~ "categorical", which makes the selected variables be treated as categorical. For all of them, it shows n, which is the number of observations, and p, which is the percentage. With "missing = "ifany", a row for NA values is included, and with "as_gt()" the "tbl_summary" object is converted to a gt table, since I initially used "render_gt".
+
+For the second table with quantitative variables, I use the "pivot_longer" command seen in *Lesson 5 – 2. Data reshaping and cleaning using the tidyr package*, with the purpose of converting the data from wide format to long format while working with the columns.
+
+![](Tab2.png){width="518"}
+
+-   [**Tab 3:**]{style="color: red"} [**Reactive table**]{style="color: navy"}
+
+This panel contains a reactive table that allows interactive data exploration based on key qualitative variables. Considering sex and baseline clinical diagnosis (DX.bl) as the most relevant categorical variables, the user can filter the dataset by selecting:
+
+-   **Gender** (female or male)
+-   **One of the five DX.bl**
+
+Based on these selections, the table dynamically updates and displays how **quantitative variables**, such as Alzheimer’s disease biomarkers (pTau/ABeta) and cognitive scores **(MMSE)**, vary across subgroups. This functionality enables rapid exploratory questions, for example:
+
+***What is the mean pTau and MMSE in women with an AD diagnosis at baseline?*** As observed, the mean (SD) values are 40.00 (17.00) for pTau and 23.13 (2.32) for MMSE score.
+
+Thus, the reactive table provides an intuitive and efficient way to explore clinically relevant patterns within the data.
+
+**The code used in the UI:**
+
+I defined two boxes. In the first one, I set the status to warning, as in the example shown in class, so it appears in yellow and is differentiated from the blue table. Inside it, I defined two "selectInput" elements: the first one allows choosing between female and male, and the second one allows choosing among the four levels of the DX.bl variable.
+
+As in the previous tab, I used "gt_output" to define a table.
+
+**The code used in the Server:**
+
+Uso filter() para filtrar los datos basandome en las condiciones que quiero establecer que son la de seleccionar el género y una de las 4 opciones de la variable DX.bl, y uso el comando "input\$\<inputId\>" y los inputd definido en el UI son "sel_gender y sel_dx". Luego selecciono solo las 5 columnas en las que estoy interesada que sacan en mi tabla y creo la taba con el comando "tbl_summary", pero en este caso aplico all_continous() ya que esas variables son cuantitativas y no cualitativas. Convierto la tabla a gt() y añado un título dinámico a la tabla que cambia en función de las variables seleccionadas.
+
+![](Tab3.png){width="518"}
+
+-   [**Tab 4:**]{style="color: red"} [**Static plot**]{style="color: navy"}
+
+This tab displays static histograms representing the age distribution of the cohort, with a separate chart for each baseline diagnostic group. Age is considered a key demographic variable for cohort characterization.
+
+**The code used in the UI:**
+
+In this case, I defined five boxes because I wanted to display five plots showing the five levels of DX.bl against age. The command used for this was "plotOutput", where a histogram was defined. The height and width were set to be the same so that the five plots were visually structured in an even and balanced way.
+
+**The code used in the Server:**
+
+In the UI part, the ID of the first histogram was "hist_age_cn". As I specified in the first tab, the IDs must be the same in both the UI and the server; otherwise, the plot will not be displayed. To show the plot, I use "renderPlot", which generates a plot for "plotOutput" in the UI.
+
+Then, using the "ggplot" command, I select the CN cases from the "filter_data" dataset, and I set age on the X axis. I also assign the same colors as in Section 1.
+
+![](Tab4.png){width="518"}
+
+-   [**Tab 5:**]{style="color: red"}[**Reactive plot**]{style="color: navy"}
+
+This module displays dynamic boxplots that allow interactive exploration of key quantitative variables, including Alzheimer’s disease biomarkers (ABETA.bl, PTAU.bl) and cognitive scores (MMSE.bl). Filters enable selection of:
+
+-   **Gender** (female or male)
+
+-   **One of the five DX.bl**
+
+The boxplots automatically update based on these selections, showing distributions, medians, and outliers within each subgroup. This functionality allows rapid exploratory analysis of clinically relevant patterns, for example:
+
+***How do ABETA levels differ between men and women with an AD diagnosis at baseline?***
+
+**The code used in the UI:**
+
+In the last tab, I defined two boxes. In the first one, it is possible to choose one of the three quantitative variables: ABETA.bl, PTAU.bl, and MMSE.bl, and then select between women and men. I did this with the purpose of linking this tab to the third tab, Reactive table.
+
+In the second box, a plot is displayed showing the different DX.bl types against the selected variables.
+
+**The code used in the Server:**
+
+The "renderPlotly" function makes the plots interactive, as required in this part of the exercise. Essentially, it converts a ggplot into a plotly plot to allow interactivity.
+
+First, I filter the data so that the "PTGENDER" variable only includes the gender selected by the user (filter(PTGENDER == input\$sel_gender_plot)). Then, I had to manually transform some values because the five boxplots appeared, but the gray one representing NA did not show “NA” at the bottom. To fix this, I first converted "DX.bl" to a character type so I could manipulate NA values, then applied a conditional statement to convert any NA in "DX.bl" into the "NA" category, and finally converted everything back to a factor, as I did in Section 1.
+
+Finally, to create the plot "p", I used ggplot. The X-axis is always "DX.bl", and the Y-axis changes depending on the variable selected by the user. The colors are the same as in Section 1 so that the plots maintain a consistent style.
+
+![](Tab5.png){width="518"}
+
+### [2.4]{style="color: red"} [LINK]{style="color:navy"}
+
+[**https://nereaye.shinyapps.io/keituqwa-1/**](https://nereaye.shinyapps.io/keituqwa-1/){.uri}
+
+### [Conclusions]{style="color: navy"}
+
+Overall, the analysis of ADNI data reveals a pattern consistent with the progression of Alzheimer’s disease. The group with subjective memory complaints (SMC) shows the **highest beta-amyloid levels**, with a higher median observed in **men (1163 pg/mL)** compared with **women (1033 pg/mL).** In contrast, **pTau levels remain stable in the early stages** (CN and SMC) in both sexes, with median values close to **21–22 pg/mL**, while **MMSE scores indicate a similar preservation of cognitive function** in these groups.
+
+The reactive plot support the **expected disease pattern**: cognitively normal individuals and those with SMC are characterized by **high beta-amyloid levels , low pTau values, and good cognitive performance**, whereas the **Alzheimer’s disease (AD) group shows the opposite trend**. Given the **similar mean age of the cohort (72.95 years)**, the observed differences are mainly attributed to **disease progression rather than age-related effects.**
+
+### [Bibliographical references]{style="color: navy"}
+
+**1.** Alzheimer's Disease Neuroimaging Initiative. (2022). ADNI data. <https://adni.loni.usc.edu>
+
+### [Appendix: R code]{style="color: navy"}
+
+```{r, echo=TRUE, eval=FALSE}
+
+#1. DESCRIPTIVE ANALYSIS OF THE SAMPLE 
+
+setwd("/Users/nereaye/Desktop/Keituqwa/") 
+data <- read_excel("DataADNIMERGE.xlsx")
+dim(data)
+
+#Introduction
+
+#The data is filtered and the type of variables is changed, as they were chr.
+
+filter_data <- data %>%
+  filter(VISCODE == "bl") %>%
+  select(ORIGPROT, DX.bl, AGE, PTGENDER, PTEDUCAT, APOE4, 
+         ABETA.bl, PTAU.bl, MMSE.bl) %>%
+  mutate(
+    # Qualitative variables 
+    ORIGPROT = factor(ORIGPROT,
+                      levels = c("ADNI1", "ADNIGO", "ADNI2",
+                                 "ADNI3"),
+                      ordered = TRUE),
+    DX.bl = factor(DX.bl,
+                   levels = c("CN", "SMC", "EMCI", "LMCI", "AD"),
+                   ordered = TRUE),
+    APOE4 = factor(APOE4,
+                   levels = c("0", "1", "2"),
+                   ordered = TRUE),
+    PTGENDER = as.factor(PTGENDER),
+    # Quantitative variables 
+    AGE = as.numeric(AGE),
+    PTEDUCAT = as.numeric(PTEDUCAT),
+    ABETA.bl = as.numeric(ABETA.bl),
+    PTAU.bl = as.numeric(PTAU.bl),
+    MMSE.bl = as.numeric(MMSE.bl)
+  )
+
+dim(filter_data)
+
+#To verify that it matches the original data: 
+
+sum(data$VISCODE == "bl", na.rm = TRUE)
+
+head <- head(filter_data)
+kableExtra::kable(head) 
+
+#For qualitative variables:
+
+tbl_summary <- tbl_summary(
+  filter_data[, c("ORIGPROT", "DX.bl", "PTGENDER", "APOE4")],
+  type = all_categorical() ~ "categorical",
+  statistic = all_categorical() ~ "{n} ({p}%)",
+  missing = "ifany",          
+  missing_text = "NA"     
+) %>%
+  modify_header(
+    label = "**Variable**",
+    stat_0 = "**N = {N}**"
+  ) %>%
+  modify_caption("**Table 1. Frequency Table**")
+
+tbl_summary
+
+# ORIGPROT 
+
+p1 <- ggplot(filter_data, aes(x = ORIGPROT, fill = ORIGPROT)) +
+  geom_bar() +
+  scale_fill_manual(values = c("ADNI1" = "darkseagreen1",
+                               "ADNIGO" = "lightsalmon",
+                               "ADNI2" = "lightskyblue1",
+                               "ADNI3" = "plum1")) +
+  labs(x = "ADNI Cohort", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# DX.bl
+
+p2 <- ggplot(filter_data, aes(x = DX.bl, fill = DX.bl)) +
+  geom_bar() +
+  scale_fill_manual(values = c("CN" = "khaki1", 
+                               "SMC"= "orange", 
+                               "EMCI" = "moccasin", 
+                               "LMCI" = "peru", 
+                               "AD" = "indianred1",
+                               "NA" = "slategrey")) +
+  labs(x = "Diangosis", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")  
+
+# PTGENDER 
+
+p3 <- ggplot(filter_data, aes(x = PTGENDER, fill = PTGENDER)) +
+  geom_bar() +
+  scale_fill_manual(values = c("Female" = "pink",
+                               "Male" = "lightblue")) +
+  labs(x = "Gender", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# APOE4 
+
+p4 <- ggplot(filter_data, aes(x = APOE4, fill = APOE4)) +
+  geom_bar() +
+  scale_fill_manual(values = c("0" = "salmon1",
+                               "1" = "cadetblue3",
+                               "2" = "gold1",
+                               "NA" = "slategrey")) +
+  labs(x = "Genotype for APOE4", y = "Count") +
+  theme_minimal() + 
+  theme(legend.position = "none")  
+
+combined <- ggarrange(p1, p2, p3, p4,
+                      ncol = 2, nrow = 2)
+
+print(combined)
+
+#For quantitative variable 
+
+stat_paramt <- function(x) {
+  c(Mean     = round(mean(x, na.rm = TRUE), 2),
+    SD       = round(sd(x, na.rm = TRUE), 2),
+    Median   = round(median(x, na.rm = TRUE), 2),
+    IQR      = round(IQR(x, na.rm = TRUE), 2),
+    Min      = round(min(x, na.rm = TRUE), 2),
+    Q1       = round(quantile(x, 0.25, na.rm = TRUE, names = FALSE), 2),
+    Q3       = round(quantile(x, 0.75, na.rm = TRUE, names = FALSE), 2),
+    Max      = round(max(x, na.rm = TRUE), 2),
+    Variance = round(var(x, na.rm = TRUE), 2))
+}
+
+table_summary2 <- as.data.frame(t(sapply(filter_data[, c("AGE", "PTEDUCAT", "ABETA.bl", "PTAU.bl", "MMSE.bl")],
+  stat_paramt
+)))
+
+kableExtra::kable(table_summary2, 
+                  caption = "**Table 2. Statistical summary**") %>%
+  kableExtra::kable_styling()
+
+
+# MMSE.bl 
+p5 <- ggplot(filter_data, aes(y = MMSE.bl)) +
+  geom_boxplot(fill = "plum") +
+  labs(title = "MMSE", x = "", y = "Score (0-30)") +
+  theme_minimal()
+
+#PTAU.bl
+p6 <- ggplot(filter_data, aes(y = PTAU.bl)) +
+  geom_boxplot(fill = "gold") +
+  labs(title = "pTau levels", x = "", y = "pg/mL") +
+  theme_minimal()
+
+#ABETA.bl
+
+p7 <- ggplot(filter_data, aes(y = ABETA.bl)) +
+  geom_boxplot(fill = "lightcoral") +
+  labs(title = "Amyloid-beta levels", x = "", y = "pg/mL") +
+  theme_minimal()
+
+#PTEDUCAT
+
+p8 <- ggplot(filter_data, aes(y = PTEDUCAT)) +
+  geom_boxplot(fill = "lightgreen") +
+  labs(title = "Education", x = "", y = "Years") +
+  theme_minimal()
+
+#AGE
+
+p9 <- ggplot(filter_data, aes(y = AGE)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Age", x = "", y = "Years") +
+  theme_minimal()
+
+combined_plot <- ggarrange(p5, p6, p7, p8, p9,
+                          ncol = 2, nrow = 3)
+
+print(combined_plot)
+```

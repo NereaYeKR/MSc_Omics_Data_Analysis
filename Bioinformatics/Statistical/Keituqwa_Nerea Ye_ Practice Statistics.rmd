@@ -1,0 +1,1089 @@
+---
+title: "Biomarkers in Acute Diarrhea"
+author: "Nerea Ye Keituqwa Rebollo"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: 
+  html_document:
+    highlight: default
+    theme: readable 
+    toc: yes 
+    toc_depth: 3
+    toc_float: TRUE
+---
+
+```{=html}
+<style type="text/css">
+
+h1.title {
+  color:darkred;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(dplyr)
+library(tidyr)
+library(knitr)
+library(gtsummary)
+library(ggpubr)
+library(FactoMineR)
+library(factoextra)
+library(ComplexHeatmap)
+library(kableExtra)
+library(lmtest)
+library(epitools)
+library(ROCR)
+library(glmnet)
+library(survival)
+library(KMsurv)
+```
+
+## [Introduction]{style="color: navy"}
+
+Acute diarrhoea is a common health problem that can be caused by various pathogens, mainly viruses and bacteria. Rapid and accurate differentiation between viral and bacterial infections is crucial to guide appropriate treatment and reduce unnecessary antibiotic use. However, clinical symptoms are often similar, making diagnosis based solely on clinical presentation difficult. Therefore, the identification of biomarkers that allow discrimination between these infections has significant clinical value. (Akhondi et al., 2025)
+
+The present study is based on a follow-up of 140 patients with acute diarrhoea of various infectious aetiologies. Demographic and clinical variables such as age, gender, hospitalisation, time with symptoms, and symptom status at follow-up were recorded for each patient. In addition, expression measures of 50 genes were collected, providing a molecular platform to explore possible biomarker signatures that distinguish viral from bacterial infections.
+
+The main objective of this research is to identify a set of genetic biomarkers that can reliably discriminate between viral and bacterial infections.
+
+The proposed strategy involves a multi-step analytical approach. First, we characterize clinical and demographic variables. Next, unsupervised methods (Hierarchical Clustering, K-means, and PCA) are applied to scaled gene expression data to reveal underlying molecular structures. Univariate association analyses, including FDR-adjusted tests, are used to assess differential gene expression. Finally, predictive modeling using logistic regression with Stepwise selection and LASSO regularization is performed to identify and validate a minimal set of robust genetic biomarkers. Survival analyses employ Kaplan-Meier and Cox regression to model symptom duration.
+
+A significance level of α = 0.05 is applied for individual tests, with adjustment for multiple comparisons.
+
+## [Analysis]{style="color: navy"}
+
+[**Load data in file "viral.12.txt"**]{style="color: navy"}
+
+The file "viral.12.txt" is read using the "read.table()" function, and the data are stored in a dataframe named "viraldata".
+
+```{r}
+viraldata <- read.table("viral.12.txt", header = T, sep = "") 
+```
+
+### [1.]{style="color: red"} [Univariate descriptive analysis of the first six variables]{style="color: navy"}
+
+The dataset contains different types of variables: qualitative dichotomous (e.g., infection), quantitative discontinuous (e.g., stime), and quantitative discrete with n \> 10 categories (e.g., age). Consequently, the numerical summary approach differs depending on the variable type.
+
+For **dichotomous categorical variables**, a table of **absolute frequencies** and **relative frequency percentages** is presented.
+
+```{r}
+tbl_summary(
+  viraldata[, c("infection", "sind", "gender", "hosp")],  
+  type = all_categorical() ~ "categorical",
+  statistic = all_categorical() ~ "{n} ({p}%)"
+) %>%
+  modify_header(
+    label = "**Variables**",
+    stat_0 = "**Abs. Freq. (%)**"
+  ) %>%
+  modify_caption("**Patients: N = {N}**")
+```
+
+The analysis reveals that a greater number of patients present with **bacterial infections** (coded as 0) than viral infections (1). Most have **recovered from their symptoms** (1). Regarding the gender distribution, there are **more men** (1) **than women** (0). Furthermore, only a **small proportion of patients remain hospitalized** (1) compared to those who are not hospitalized (0).
+
+```{r, echo=FALSE}
+
+# Convert to a factor because they were integers
+
+viraldata$infection <- as.factor(viraldata$infection)
+viraldata$sind <- as.factor(viraldata$sind)
+viraldata$gender <- as.factor(viraldata$gender) 
+viraldata$hosp <- as.factor(viraldata$hosp)
+
+p1 <- ggplot(viraldata, aes(x = infection)) +
+  geom_bar(fill = "blue") +
+  labs(title = "Infection", x = "", y = "Abs. Freq.") +
+  theme_minimal()
+
+p2 <- ggplot(viraldata, aes(x = sind)) +
+  geom_bar(fill = "orange") +
+  labs(title = "Sind", x = "", y = "Abs. Freq.") +
+  theme_minimal()
+
+p3 <- ggplot(viraldata, aes(x = gender)) +
+  geom_bar(fill = "forestgreen") +
+  labs(title = "Gender", x = "", y = "Abs. Freq.") +
+  theme_minimal()
+
+p4 <- ggplot(viraldata, aes(x = hosp)) +
+  geom_bar(fill = "red") +
+  labs(title = "Hosp", x = "", y = "Abs. Freq.") +
+  theme_minimal()
+
+#Put the graphics together
+
+ggarrange(p1, p2, p3, p4,
+          ncol = 2, nrow = 2) +
+  labs(title = "Figure 1: Bar plots for dichotomous qualitative
+       variables")
+```
+
+For **quantitative variables**, a **statistical summary** is provided:
+
+```{r}
+stat_paramt <- function(x) {
+  c(Mean     = mean(x),
+    SD       = sd(x),
+    Median   = median(x),
+    IQR      = IQR(x),
+    Min      = min(x),
+    Q1       = quantile(x, 0.25, names = FALSE),
+    Q3       = quantile(x, 0.75, names = FALSE),
+    Max      = max(x),
+    Variance = var(x)) 
+}
+
+statical_quant <- sapply(viraldata[, c("stime", "age")], stat_paramt)
+
+kableExtra::kable(statical_quant, digits = 2) %>%
+  kableExtra::kable_styling()
+```
+
+The **average duration of symptoms** is approximately **7 days (mean = 7.36)**, ranging from **less than one day** to a maximum of **17 days**. Regarding patient age, the youngest participant is **26 years old** and the oldest **53 years old**, with a **mean age** of **44 years (44.25)** in the study sample.
+
+```{r, echo=FALSE}
+p5 <- ggplot(viraldata, aes(y = stime)) +
+  geom_boxplot(fill = "yellow") +
+  labs(title = "Stime", x = "", y = "Days") +
+  theme_minimal()
+
+p6 <- ggplot(viraldata, aes(y = age)) +
+  geom_boxplot(fill = "purple") +
+  labs(title = "Age", x = "", y = "Years") +
+  theme_minimal()
+
+# #Put the graphics together
+ggarrange(p5, p6, ncol = 2)
+```
+
+### [2.]{style="color: red"} [Hierarchical Clustering and Gene Relationship Analysis]{style="color: navy"}
+
+A hierarchical clustering analysis of genes is performed to measure similarity/distance between observations based on gene expression levels. This analysis aims to identify groups of genes with similar expression patterns across patients.
+
+First, the matrix on which the hierarchical clustering is performed is defined, and the optimal number of clusters is determined.
+
+```{r}
+gene_matrix <- viraldata[,8:57] #A new matrix is defined containing columns 8 to 57 (genes) and all 140 rows (individuals)
+
+gene_matrix_t <- t(gene_matrix) #The matrix is transposed so that genes are represented as rows and individuals (V1-V140) as columns, since the variables to be clustered must be arranged in rows
+
+gene_matrix_t_s <- scale(gene_matrix_t) #The statement requires that gene expression data be scaled
+
+fviz_nbclust(gene_matrix_t_s, FUN = hcut, method = "wss") #The optimal number of clusters is determined using the within-cluster sum of squares (WSS) method.
+
+hc_genes_ward.d2 <- hclust(dist(gene_matrix_t_s, method = "euclidean"), method = "ward.D2") # Hierarchical clustering of genes using Euclidean distance between expression profiles across 140 patients and Ward.D2 aggregation method
+
+fviz_dend(hc_genes_ward.d2, k = 3, show_labels = TRUE, cex = 0.5) + labs(title=" Gene Dendrogram (ward.D2)") #Gene Dendrogram
+```
+
+Three main gene clusters are identified:
+
+-   [**Cluster 1:**]{style="color: coral"} (30 genes) Cell proliferation genes (e.g., FGF18, MELK).
+
+-   [**Cluster 2:**]{style="color: green"} (18 genes) Immune and inflammatory response genes (e.g., BBC3, MMP9).
+
+-   [**Cluster 3:**]{style="color: blue"} (2 genes) Energy metabolism genes (e.g., PECI.1, SLC2A3).
+
+Gene functions are annotated using the NCBI Gene database for biological interpretation.
+
+The "fviz_nbclust" function determines the optimal number of clusters as three (k=3). Attempting to split into four clusters (k=4) results in only one gene separating from the others (the FLT1 gene, which functionally belongs to the immune response cluster), justifying the three-cluster solution.
+
+To quantify the number of genes in each cluster, the following analysis is performed:
+
+```{r}
+groups_genes <- cutree(hc_genes_ward.d2, k = 3)
+table(groups_genes)
+split(names(groups_genes), groups_genes)
+```
+
+### [3.]{style="color: red"} [Hierarchical Clustering and Individuals Relationship Analysis]{style="color: navy"}
+
+A hierarchical clustering analysis of individuals is performed to measure similarity/distance between observations based on gene expression levels.
+
+```{r}
+gene_matrix_ind <- viraldata[,8:57] #A new matrix is defined containing columns 8 to 57 (genes) and all 140 rows (individuals)
+
+#The matrix does not require transposition since the variables of interest (individuals) are already arranged in rows
+
+gene_matrix_scaled <- scale(gene_matrix_ind) #The analysis requires that gene expression levels be scaled
+
+fviz_nbclust(gene_matrix_scaled, FUN = hcut, method = "silhouette") #The optimal number of clusters is determined using the Silhouette method, which is more appropriate for this type of clustering analysis.
+
+hc_individuos <- hclust(dist(gene_matrix_scaled, method = "euclidean"), method = "ward.D2") #The Euclidean distance matrix between individuals is computed based on their scaled gene expression profiles, followed by clustering using the Ward.D2 method, which minimizes within-cluster variance and maximizes homogeneity among groups
+
+fviz_dend(hc_individuos, k = 2, show_labels = TRUE, cex = 0.4) + labs(title="Individuals dendograme") #Individuals dendograme
+
+```
+
+The dendrogram reveals two distinct clusters:
+
+-   The left cluster, [colored red]{style="color: coral"}, contains 54 individuals (assigned to group 2)
+-   The right cluster, [colored blue]{style="color: blue"}, contains 86 individuals (assigned to group 1)
+
+```{r}
+groups_individuos <- cutree(hc_individuos, k = 2) 
+table(groups_individuos)
+```
+
+To visually assess whether the clustering of individuals is associated with infection type, gender, hospitalization status, or ancestry (as indicated in the statement), the following analysis is performed:
+
+-   **Cluster 1** refers to the group of 86 individuals, corresponding to the right cluster in the dendrogram.
+
+-   **Cluster 2** refers to the group of 54 individuals, corresponding to the left cluster in the dendrogram.
+
+(I have decided to represent it in a stacked bar graph, since it is easier to analyze visually than if I had represented it in the dendrogram itself, assigning 0 and 1 to each individual, according to the variable).
+
+```{r, echo=FALSE}
+
+#A dataframe for association analysis is created by converting the variables to factors, as they originally contained different variable classes.
+
+clustering_data <- data.frame(
+  cluster = as.factor(groups_individuos),
+  infection = as.factor(viraldata$infection),
+  gender = as.factor(viraldata$gender),
+  hospitalization = as.factor(viraldata$hosp),
+  ancestry = as.factor(viraldata$ancestry)
+)
+
+#Four individual plots are created to visualize the distribution of clinical variables across the identified clusters.
+
+p7 <- ggplot(clustering_data, aes(x = cluster, fill = infection)) +
+  geom_bar(position = "fill") +
+  labs(title = "Distribution of Infection by Cluster",
+       y = "Proportion", x = "Cluster") +
+  scale_fill_manual(values = c("skyblue", "blue"),
+                    labels = c("Bacterial", "Viral"),
+                    name = "Infection") +
+  theme_minimal()
+
+p8 <- ggplot(clustering_data, aes(x = cluster, fill = hospitalization)) +
+  geom_bar(position = "fill") +
+  labs(title = "Distribution of Hospitalization by Cluster",
+       y = "Proportion", x = "Cluster") +
+  scale_fill_manual(values = c("pink", "red"),
+                    labels = c("No", "Yes"),
+                    name = "Hospitalization") +
+  theme_minimal()
+
+p9 <- ggplot(clustering_data, aes(x = cluster, fill = gender)) +
+  geom_bar(position = "fill") +
+  labs(title = "Distribution of Gender by Cluster",
+       y = "Proportion", x = "Cluster") +
+  scale_fill_manual(values = c("palegreen", "forestgreen"),
+                    labels = c("Female", "Male"),
+                    name = "Gender") +
+  theme_minimal()
+
+p10 <- ggplot(clustering_data, aes(x = cluster, fill = ancestry)) +
+  geom_bar(position = "fill") +
+  labs(title = "Distribution of Ancestry by Cluster",
+       y = "Proportion", x = "Cluster") +
+  scale_fill_manual(values = c("plum", "purple", "mediumpurple"),
+                    labels = levels(clustering_data$ancestry),
+                    name = "Ancestry") +
+  theme_minimal()
+
+# The four plots are combined into a single composite figure for comparative analysis.
+
+ggarrange(p7, p8, p9, p10,
+          ncol = 2, nrow = 2)
+```
+
+Given the similar distribution of bacterial and viral infections in the study (73 vs. 67 cases), Cluster 2 shows a slightly higher proportion of bacterial cases, though the difference appears minimal. In contrast, hospitalization status reveals a more distinct pattern: despite similar overall numbers, the majority of individuals in Cluster 2 (n=54, left dendrogram branch) are not hospitalized.
+
+This suggests the hypothesis that non-hospitalized patients may be more likely to present with bacterial infections. This pattern aligns with clinical practice, as viral agents are typically the predominant cause of acute diarrhea cases requiring hospitalization (Herranz-Ulldemolins et al., 2025).
+
+No association is observed with gender or ancestry, as their distribution remains similar across both clusters. Although the study includes more males (83) than females (57), this imbalance does not appear to influence the clustering pattern.
+
+### [4.]{style="color: red"} [Kmeans and associations with infection and hospitalization]{style="color: navy"}
+
+A K-means clustering analysis is applied to group patients according to clinical variables. This method does not use a predefined distance matrix but internally relies on Euclidean distance to assign observations to clusters. K-means seeks to minimise the intracluster variance, producing groups that are internally compact and externally well separated.
+
+In this analysis, the number of clusters is fixed at K = 2 as specified in the statement. Once the two patient groups are obtained, their associations with infection type and hospitalisation status are evaluated.
+
+```{r}
+set.seed(123)
+kmeans_genes <-kmeans(gene_matrix_scaled, 2)
+kmeans_genes
+```
+
+The k-means algorithm partitions the individuals into two clusters of 76 and 64 patients, respectively. The between-cluster sum of squares represents 17.4% of the total variance, indicating limited separation between groups and substantial within-cluster heterogeneity. This suggests that a higher number of clusters could better capture the variability in gene expression profiles.
+
+To evaluate the association between the k-means solution (K = 2) and infection type, a contingency table is constructed:
+
+```{r}
+table_kmeans_inf <- table(kmeans_genes$cluster, viraldata$infection)
+colnames(table_kmeans_inf) <- c("Bacterial", "Viral")
+rownames(table_kmeans_inf) <- paste("Cluster", rownames(table_kmeans_inf))
+
+kable(table_kmeans_inf) %>%
+  add_header_above(c(" " = 1, "Infection" = 2)) %>%
+  column_spec(2, width = "100px") %>%
+  column_spec(3, width = "50px")
+```
+
+It is observed in the contingency table that Cluster 1 contains 48 patients with bacterial infection and 28 with viral infection, whereas Cluster 2 includes more individuals with viral infection (39) than with bacterial infection (25).
+
+To evaluate whether an association exists between infection type and the K-means clustering, a chi-square test is performed, with the null hypothesis (H0) stating that no association is present and the alternative hypothesis (H1) stating that an association is present.
+
+```{r}
+chisq.test(table_kmeans_inf)
+```
+
+The chi-square test (p-value = 0.0075) indicates a significant association between the k-means clusters and infection type. This suggests that gene expression profiles show some relationship with infection type, although the proportion differences between clusters are moderate.
+
+Additionally, patients in Cluster 2 exhibit OR=2.65 (95% CI: 1.34–5.33) higher odds of having a viral infection compared with Cluster 1, confirming statistical significance (Appendix).
+
+To examine the association with hospitalization risk:
+
+```{r}
+table_kmeans_hosp <- table(kmeans_genes$cluster, viraldata$hosp)
+colnames(table_kmeans_hosp) <- c("No", "Yes")
+rownames(table_kmeans_hosp) <- paste("Cluster", rownames(table_kmeans_hosp))
+
+kable(table_kmeans_hosp) %>%
+  add_header_above(c(" " = 1, "Hosp" = 2)) %>%
+  column_spec(2, width = "50px") %>%
+  column_spec(3, width = "50px")
+```
+
+In the contingency table, Cluster 1 shows 53 non-hospitalized and 23 hospitalized patients, whereas Cluster 2 shows a higher number of hospitalized (49) than non-hospitalized patients (15).
+
+To determine whether an association exists between K-means clustering and hospitalization, a chi-square test is performed to assess the relationship between the variables.
+
+```{r}
+chisq.test(table_kmeans_hosp)
+```
+
+The association between k-means clustering and hospitalization status is highly significant (p-value = 1.2e-07), indicating that hospitalized individuals tend to cluster together. This suggests that gene expression profiles reflect biological differences related to hospitalization risk.
+
+Also, patients in Cluster 2 have a 7.36 times higher risk of hospitalization compared with Cluster 1 (95% CI: 3.51–16.20).(Appendix)
+
+In summary, the k-means clustering results provide a cleaner and more distinct separation than the hierarchical clustering, capturing the strong association between gene expression patterns and the Viral/Hospitalized phenotype. The K-Means Cluster 2 successfully isolates the high-risk group, confirming that the underlying molecular signature reflects the biological differences related to the requirement for hospitalization and the viral etiology. Although cluster sizes differ across methods (86/54 for HC vs. 76/64 for K-Means), the K-Means partition better aligns with the clinical outcome of interest..
+
+### [5.]{style="color: red"} [Principal Component Analysis (PCA) of Scaled Gene Expression to Explore Inter-Individual Relationships and Clinical Associations]{style="color: navy"}
+
+To explore relationships between individuals based on scaled gene expression levels, a Principal Component Analysis (PCA) is performed. The input matrix (gene_matrix_scaled) contains 140 individuals (rows) and 50 genes (columns).
+
+**Perform a PCA to explore possible relationships between individuals based on their (scaled) gene expression levels.**
+
+```{r}
+X <- gene_matrix_scaled #The scaled gene expression matrix, containing 140 individuals (rows) and 50 genes (columns), is defined as X for the PCA analysis.
+
+pcaX <- prcomp(X) #The "scale = TRUE" parameter is omitted in the "prcomp()" function since the data were previously scaled.
+
+summary(pcaX)
+```
+
+Principal Component Analysis (PCA) reveals low explained variability (only 33.97% across the first two components), with PC1 accounting for 25.2% and PC2 for 8.77%.
+
+This limited explanatory power indicates that distinguishing between infections is not straightforward, thereby justifying the use of supervised variable-selection methods, such as Logistic Regression and LASSO, to isolate the discriminatory genetic signature.
+
+**Provide the explained variance plot. What variability do the first two principal components explain?**
+
+```{r}
+fviz_eig(pcaX, addlabels = TRUE, ylim = c(0, 30), 
+         barfill = "skyblue",
+         linecolor = "red") +
+  labs(title = "Scree Plot: Explained Variance") +
+  theme_minimal()
+```
+
+```{r}
+PC1 <- pcaX$x[,1]
+PC2 <- pcaX$x[,2]
+
+plot(PC1,PC2)
+```
+
+As observed in the scree plot, PC1 explains 25.2% of the variance while PC2 explains 8.8%.
+
+**What is the eigenvalue of PC1 and how can it be interpreted? Using concentration ellipses, determine whether individuals' PCA projections are associated with infection, gender, hospitalization, or ancestry.**
+
+The eigenvalues are first calculated to determine the variance captured by each principal component.
+
+```{r}
+eig.val <- get_eigenvalue(pcaX)
+head(eig.val)
+```
+
+The total variance of the scaled matrix equals the number of variables (50 genes), since each scaled variable has unit variance.
+
+The first principal component (PC1) has an eigenvalue of 12.60, representing the amount of variance it captures. Since this value is greater than 1, PC1 explains more variance than any individual original variable. In practical terms, PC1 accounts for as much variability as approximately 12.6 original variables combined.
+
+The proportion of variance explained by PC1 is calculated as:
+
+\% variance PC1 = (12.60/50) \* 100 = 25,2%
+
+which is consistent with the value observed in the scree plot. Subsequent components explain progressively smaller amounts of variance, as shown in the table of eigenvalues and cumulative variance.
+
+To determine whether PCA projections of individuals are associated with infection type, gender, hospitalization status, or ancestry, the following analysis is performed:
+
+```{r, echo=FALSE}
+
+p11 <- fviz_pca_ind(pcaX,
+                   geom.ind = "point",
+                   col.ind = as.factor(viraldata$infection),
+                   palette = c("deepskyblue", "blue"),
+                   addEllipses = TRUE,
+                   legend.title = "Infection") +
+      theme_minimal()
+
+p12 <- fviz_pca_ind(pcaX,
+                   geom.ind = "point",
+                   col.ind = as.factor(viraldata$gender),
+                   palette = c("lightgreen", "darkgreen"),
+                   addEllipses = TRUE,
+                   legend.title = "Gender") +
+      theme_minimal()
+
+p13 <- fviz_pca_ind(pcaX,
+                   geom.ind = "point",
+                   col.ind = as.factor(viraldata$hosp),
+                   palette = c("pink", "red"),
+                   addEllipses = TRUE,
+                   legend.title = "Hospitalization") +
+      theme_minimal()
+
+p14 <- fviz_pca_ind(pcaX,
+                   geom.ind = "point",
+                   col.ind = as.factor(viraldata$ancestry),
+                   palette = c("plum", "purple", "mediumpurple"),
+                   addEllipses = TRUE,
+                   legend.title = "Ancestry") +
+      theme_minimal()
+
+#The four PCA biplots are combined into a single composite figure for comparative analysis.
+
+ggarrange(p11, p12, p13, p14,
+          ncol = 2, nrow = 2) 
+```
+
+The PCA reveal distinct separation in the ellipses for infection type and hospitalization status, while gender and ancestry show overlapping distributions. This indicates that PC1 primarily captures variation associated with infection type and hospitalization, while PC2 represents residual variation not linked to these clinical variables.
+
+**What are the 10 genes that contribute most to PC1 and PC2? (Follow steps similar to those in section 1.5.8 of "Solutions, Exercises, Section 2"). Discuss the results.**
+
+For PC1:
+
+```{r}
+fviz_contrib(pcaX, choice = "var", axes = 1, top = 10,
+             fill = "darkgray", color = "black") +
+  labs(title = "Top 10 Genes Contributing to PC1")
+```
+
+For PC2:
+
+```{r}
+fviz_contrib(pcaX, choice = "var", axes = 2, top = 10,
+              fill = "darkgray", color = "black") +
+  labs(title = "Top 10 Genes Contributing to PC2")
+```
+
+The top 10 contributing genes to PC1 and PC2 are identified:
+
+-   **PC1:** it captures the most significant variation between patients, establishing a principal axis of molecular discrimination that correlates directly with infection type and hospitalization status. The genes contributing most strongly to PC1 (such as CDC42BPA, C16orf61, QSCN6L1, RUNDC1, and PECI) are predominantly associated with cell proliferation and immune response processes. This strong contribution indicates that patient separation along PC1 reflects the biological differences defining the axis between the High-Risk (Viral/Hospitalized) and Low-Risk (Bacterial/Non-Hospitalized) phenotypes.
+
+-   **PC2:** Shows more heterogeneous contributions, reflecting residual variation between individuals.
+
+These results demonstrate that the functional profile of the most influential genes in PC1 is consistent with the separation observed in the PCA between individuals with bacterial versus viral infections, as well as between hospitalized and non-hospitalized patients (Sun et al., 2017).
+
+### [6.]{style="color: red"} [Heat map with dendograms, k-means clusters, and clinical annotations.]{style="color: navy"}
+
+A data-clustering analysis is presented to examine infection and hospitalization patterns. A heatmap is used as a visualization tool, allowing intuitive identification and representation of natural groupings within the clinical data.
+
+```{r}
+set.seed(1234) 
+Heatmap(scale(viraldata[,8:57]), 
+        name = "viraldata", 
+        column_title = "genes", row_title = "individuals",
+        row_names_gp = gpar(fontsize = 7), 
+        km=2,
+        show_row_names = FALSE, show_column_names = T
+)+Heatmap(as.factor(viraldata$infection), name = "infection", width = unit(5, "mm"), col=c("skyblue", "blue"))+  Heatmap(viraldata$hosp, name = "hospitalization", width = unit(5, "mm"), col=c("pink","red")) #The same colors assigned to each variable from the beginning are maintained throughout all analyses
+```
+
+The heatmap generated from gene expression profiles visually divides individuals into two main groups: an upper cluster with 64 patients and a lower cluster with 76 patients, consistent with the K-means analysis results from section 4.
+
+The upper cluster (64 patients) predominantly includes patients with viral infections and hospitalized status (the High-Risk phenotype). In terms of gene expression patterns, this cluster shows [**coral tones**]{style="color: coral"} (+), indicating relative overexpression compared with the mean.
+
+Conversely, the lower cluster (76 patients) predominantly includes patients with bacterial infections and non-hospitalized status (the Low-Risk phenotype). This cluster displays [**purple tones**]{style="color: purple"}(-), reflecting relative underexpression compared with the mean.
+
+These visual patterns confirm and reinforce the robust trends previously identified in both K-means and PCA, providing consistent evidence that the gene expression signature is strongly associated with the clinical characteristics of Infection Type and Hospitalization Status.
+
+### [7.]{style="color: red"} [Test of Mean Expression: Gene1 in Viral vs Bacterial Infections.]{style="color: navy"}
+
+To test whether mean gene expression differs between bacterial and viral infection, the quantitative dependent variable is gene expression and the qualitative independent variable is infection type (viral = 1, bacterial = 0). Normality is assessed first, followed by variance homogeneity and finally mean comparison.
+
+To assess normality:
+
+```{r}
+gene1 <- viraldata[,8]
+shapiro.test(gene1)
+```
+
+Since the p-value is greater than 0.05, there is insufficient evidence to reject H0, so the data are assumed to follow a normal distribution. Therefore, parametric tests are used for the analysis of the means.
+
+Second, variance homogeneity is assessed:
+
+```{r}
+infection <- factor(viraldata$infection, levels=c(0,1), labels=c("Bacterial","Viral"))
+var.test(gene1 ~ infection)
+```
+
+A p-value greater than 0.05 is obtained, indicating insufficient evidence to reject H0; therefore, variances are assumed to be equal.
+
+Finally, to compare the means, a t-test is performed, assuming equal variances.
+
+```{r}
+t.test(gene1 ~ infection, var.equal = TRUE)
+```
+
+The mean gene expression of the first gene is −0.1273 for the bacterial group and −0.0974 for the viral group. A two-sample t-test with equal variances yields a p-value of 0.5974, indicating insufficient evidence to reject the null hypothesis of equal means. Thus, no significant difference in the expression of the first gene (EXT1) is observed between viral and bacterial infections.
+
+```{r}
+boxplot(gene1 ~ infection, data = viraldata,
+        main = "EXT1 Gene Expression by Infection Type",
+        xlab = "Type of Infection",
+        ylab = "Expression Level (gene1)",
+        col = c("skyblue", "blue"))
+```
+
+This lack of association indicates that EXT1 does not differentiate between viral and bacterial infections, confirming the need to focus on the collective set of biomarkers identified in the multivariate analyses (PCA/K-Means) rather than isolated genes.
+
+### [8.]{style="color: red"} [Test of Mean Expression of Gene1 Across Ancestry Groups.]{style="color: navy"}
+
+To test whether mean gene expression differs between ancestries, the quantitative dependent variable is gene expression and the qualitative independent variable is ancestry (A, B, or C). Normality is assessed first, followed by variance homogeneity, and finally mean comparison.
+
+To assess normality:
+
+```{r}
+viraldata$ancestry <- as.factor(viraldata$ancestry)
+lm_gene1 <- lm(gene1 ~ ancestry, data = viraldata) #The linear model is fitted
+shapiro.test(residuals(lm_gene1)) #normality is assessed using the Shapiro-Wilk test on the residuals
+```
+
+A p-value greater than 0.05 is obtained, indicating insufficient evidence to reject H₀; therefore, the data are assumed to be normally distributed.
+
+Second, variance homogeneity is assessed using the Breusch-Pagan test:
+
+```{r}
+bptest(lm_gene1, studentize = FALSE)
+```
+
+A p-value greater than 0.05 is obtained, indicating insufficient evidence to reject H₀; therefore, variances are assumed to be equal.
+
+Finally, mean differences are assessed using a one-way ANOVA:
+
+```{r}
+anova_gene1 <- aov(gene1 ~ ancestry, data = viraldata)
+summary(anova_gene1)
+```
+
+A p-value of 0.228 (\>0.05) is obtained, indicating insufficient evidence to reject H0; therefore, no significant differences are observed in the mean expression of gene 1 (EXT1) between ancestry groups.
+
+This indicates that the EXT1 gene does not vary between ancestries, a finding that is consistent with the PCA results (Section 5) where ancestry was not a significant source of variation, reinforcing the focus on **infection and hospitalization status** as the main drivers of gene expression differences
+
+For visualization, the means are shown as equal:
+
+```{r}
+boxplot(gene1 ~ ancestry, data = viraldata,
+        main="Expresión Gen1 por Ancestry",
+        xlab="Ancestry", ylab="Expresión Gen1",
+        col=c("plum", "purple", "mediumpurple"))
+```
+
+```{r}
+tapply(viraldata[,8], viraldata$ancestry, mean)
+```
+
+This indicates that the "EXT1" gene does not vary between ancestries.
+
+### [9.]{style="color: red"} [Paired Test: Mean Expression of Gene1 vs Gene2 in Viral Infections]{style="color: navy"}
+
+Dependent variable: gene expression of Gene1 and Gene2, and independent variable: viral infection type. Since the measurements come from the same sample, paired tests are used.
+
+First, the relevant data are selected:
+
+```{r}
+# Select viral patients
+
+viral_idx <- which(viraldata$infection == 1) #The data are filtered to include only patients with viral infections.
+
+# Extract the expression data for Gene1 and Gene2.
+
+gene1_viral <- viraldata[viral_idx, 8]
+gene2_viral <- viraldata[viral_idx, 9]
+```
+
+To see the normality:
+
+```{r}
+# Calculate differences and perform normality test
+diff_genes <- gene1_viral - gene2_viral
+shapiro.test(diff_genes)
+```
+
+A p-value \> 0.05 is obtained, indicating that the data follow a normal distribution and a paired t-test can be used.
+
+To compare the means, use:
+
+```{r}
+t.test(diff_genes, mu = 0)
+```
+
+A t-test is performed to compare the expression of Gene1 (EXT1) and Gene2 (TSPYL5) in patients with viral infection. The analysis shows a statistically significant difference between the two genes (t = −2.04, df = 66, p = 0.045).
+
+The mean difference is −0.09, indicating that, on average, Gene1 (EXT1) has slightly lower expression than Gene2 (TSPYL5) in viral infection patients. The 95% confidence interval for the difference suggests that this effect is consistent and unlikely to occur by chance.
+
+This result is relevant because Gene2 (TSPYL5) is subsequently identified as a key predictor in the regression model (Section 13), highlighting its biological importance in infection discrimination, even though EXT1 does not emerge as a differential biomarker in Section 7.
+
+To visualize the difference:
+
+```{r}
+boxplot(gene1_viral, gene2_viral,
+        names = c("Gene1", "Gene2"),
+        main = "Gene expression of Gene1 and Gene2 in viral infection",
+        col = c("blue", "blue"))
+
+```
+
+This indicates that Gene1 (EXT1) has slightly lower expression than Gene2 (TSPYL5) in patients with viral infection.
+
+### [10.]{style="color: red"} [Nonparametric Test: Hospitalization OR for Viral vs Bacterial]{style="color: navy"}
+
+A contingency table is constructed, placing the independent variable (Infection) in the rows and the dependent variable (Hospitalization) in the columns.
+
+```{r}
+table_inf_hosp <- table(viraldata$infection, viraldata$hosp) 
+colnames(table_inf_hosp) <- c("No", "Yes")
+rownames(table_inf_hosp) <- c(" Bacterial", "Viral")
+
+kableExtra::kbl(table_inf_hosp, align = "c") %>%
+  add_header_above(c(" " = 1, "Hosp" = 2)) %>%
+  column_spec(2, width = "50px") %>%
+  column_spec(3, width = "50px")
+```
+
+Since both variables are qualitative and sample size is sufficiently large, we use the Pearson’s Chi-squared test:
+
+```{r}
+chisq.test(table_inf_hosp, correct = FALSE)
+```
+
+The p-value (0.3894) is greater than 0.05, indicating that, although there is a visual trend for viral patients to be hospitalized more, this difference is not large enough to be considered statistically significant. The observed variation could be due to chance.
+
+To quantify the effect size, we compute the odds ratio (OR):
+
+```{r}
+oddsratio(table_inf_hosp)
+```
+
+The direct analysis of the association between infection type and hospitalization risk does not reveal a statistically significant relationship. Although the estimated odds ratio (OR = 1.335) suggests higher odds of hospitalization for viral patients, the 95% confidence interval (0.685–2.618) includes 1, and the Chi-square p-value (0.389) indicates that the observed difference may result from chance.
+
+In summary, there is insufficient evidence for a significant association at the clinical level. Although this clinical association is not statistically significant, the strong molecular separation observed in the clustering and PCA analyses suggests that gene expression patterns capture biological differences not apparent at the clinical level alone. This finding validates the study's focus on genetic biomarkers, as they may provide more sensitive discrimination between infection types than traditional clinical variables.
+
+### [11.]{style="color: red"} [Normality Assessment of 50 Genes' Expression]{style="color: navy"}
+
+First, the columns containing the genes are selected, and the Shapiro-Wilk test is applied to assess normality.
+
+```{r}
+shapiro_results <- apply(viraldata[, 8:57], 2, function(x) shapiro.test(x)$p.value)
+shapiro_results
+```
+
+To determine how many do not follow a normal distribution (p\<0.05):
+
+```{r}
+non_normal_count <- sum(shapiro_results < 0.05)
+non_normal_count 
+```
+
+A result is obtained showing that 19 genes do not have a normal gene expression distribution. To identify which ones:
+
+```{r}
+non_normal_indices <- which(shapiro_results < 0.05)
+non_normal_gene_names <- names(viraldata[, 8:57])[non_normal_indices]
+```
+
+The names of the genes are:
+
+```{r}
+non_normal_gene_names
+```
+
+### [12.]{style="color: red"}[Differential Gene Expression Analysis (FDR-Adjusted)]{style="color: navy"}
+
+First, the function is defined:
+
+```{r}
+compare_gene <- function(gene_expr, infection) {
+# Separate the groups
+  group1 <- gene_expr[infection == 0]  # Bacterial infection
+  group2 <- gene_expr[infection == 1]  # Viral infection
+  
+# Normality test by group
+  p_norm1 <- shapiro.test(group1)$p.value
+  p_norm2 <- shapiro.test(group2)$p.value
+  
+# Choose tests based on normality and variances
+  
+  if (p_norm1 > 0.05 & p_norm2 > 0.05) {  # Normal data
+    var_test <- var.test(group1, group2)
+    if (var_test$p.value > 0.05) {
+      test <- t.test(group1, group2, var.equal = TRUE)
+      test_type <- "t-test (equal var)"
+    } else {
+      test <- t.test(group1, group2, var.equal = FALSE)
+      test_type <- "Welch t-test"
+    }
+  } else { 
+    test <- wilcox.test(group1, group2)
+    test_type <- "Mann-Whitney"  # Non-parametric test
+  }
+  
+  # Return p-value and test type
+  return(c(p_value = test$p.value, test_type = test_type))
+}
+
+```
+
+Second, the function is applied to all genes.
+
+```{r}
+
+infection_vector <- viraldata$infection
+gene_matrix <- viraldata[, 8:57]
+
+# Run analysis for each gene
+results <- t(apply(gene_matrix, 2, function(gene) {
+compare_gene(gene, infection_vector)
+}))
+# Convert to dataframe and adjust p-values
+results_df <- as.data.frame(results)
+results_df$p_value <- as.numeric(results_df$p_value)
+results_df$p_adj <- p.adjust(results_df$p_value, method = "fdr")
+
+# Identify significant genes (FDR < 0.1)
+
+significant_genes <- results_df[results_df$p_adj < 0.1, ]
+significant_genes <- significant_genes[order(significant_genes$p_adj), ]
+significant_genes
+```
+
+The identification of 25 differentially expressed genes (DEGs) with an FDR \< 0.1 represents promising candidates as biomarkers for differential diagnosis between viral and bacterial infections. These findings are highly consistent with previous multivariate analyses (Hierarchical Clustering, K-Means, and PCA), which demonstrated that gene expression profiles can robustly separate patients according to infection type.
+
+The robustness of this approach is supported by the strong overlap between the DEGs and the genes contributing most to the principal variability (PC1). Of the top 10 contributors to PC1, 8 were confirmed as differentially expressed in this univariate analysis based on their adjusted p-values:
+
+-   QSCN6L1 (p_adj=3.63e-04)
+-   PECI (p_adj=1.28e-03)
+-   ZNF533 (p_adj=5.83e-03)
+-   RUNDC1 (p_adj=1.50e-02)
+-   ECT2 (p_adj=1.54e-02)
+-   DIAPH3.2 (p_adj=1.83e-02)
+-   CDC42BPA (p_adj=5.81e-02)
+-   C16orf61 (p_adj=6.61e-02)
+
+This overlap demonstrates the reliability of the analysis and confirms that the core transcriptional signature distinguishing viral from bacterial infections has been identified. Moreover, the expression of these 8 overlapping genes is consistently higher in bacterial infection patients compared with viral cases.
+
+Validating this molecular approach provides a solid foundation for developing more precise diagnostic tests, potentially reducing unnecessary antibiotic use in cases of acute diarrhea.
+
+### [13.]{style="color: red"} [Logistic Regression Model Selection (Stepwise)]{style="color: navy"}
+
+For the regression model design, the dependent variable is assumed to be a dichotomous qualitative variable, so a logistic regression model is used. The independent variables include gender and ancestry (qualitative), age (quantitative), and the first 10 scaled genes.
+
+First, the first 10 genes are selected and scaled:
+
+```{r}
+genes10 <- scale(viraldata[, 8:17])
+```
+
+Second, the data frame is prepared for the model.
+
+```{r}
+data_model <- data.frame(
+  infection = viraldata$infection,
+  gender = factor(viraldata$gender),
+  age = viraldata$age,
+  ancestry = factor(viraldata$ancestry),
+  genes10
+)
+```
+
+Third, the logistic regression model is specified.
+
+```{r}
+full.model <- glm(infection ~ ., family = binomial(), data = data_model) #The . indicates that all other columns in the data frame, which are the independent variables, are included, and family = binomial() is used because infection is coded as 0/1.
+summary(full.model)
+```
+
+Only two genes (TSPYL5 and RP5.860F19.3) have p-values \< 0.05, while PECI shows a p-value of 0.054. All other variables, including gender, age, and ancestry and the rest of the genes, are not significant.
+
+Next, stepwise selection based on AIC is applied to remove non-significant or irrelevant variables from the full model, retaining only those that contribute meaningfully:
+
+```{r}
+best.model <- step(full.model, direction = "both") #Both directions
+summary(best.model)
+```
+
+The optimal model is identified as Step: AIC = 168.77, infection \~ TSPYL5 + PECI + RP5.860F19.3, as this AIC is the lowest among all tested models.
+
+The final model ("best.model") retains only three genes as significant predictors, excluding all clinical variables (gender, age, ancestry) and non-informative genes:
+
+-   **TSPYL5 and PECI:** Both have positive coefficients (OR \> 1). Increased expression is associated with an **increase in the odds of Viral Infection** (the predicted outcome).
+
+-   **RP5.860F19.3:** Has a negative coefficient (OR \< 1). Increased expression is associated with a **decrease in the odds of Viral Infection** (i.e., it predicts Bacterial Infection).
+
+Of the three genes, **RP5.860F19.3** shows the highest statistical significance (p\<0.001), establishing it as the strongest predictor in the model.
+
+The odds ratios and their confidence intervals are:
+
+```{r}
+# Odds-ratios
+exp(coef(best.model))
+
+# Intervalos de confianza del 95% para OR
+exp(cbind(OR = coef(best.model), confint.default(best.model)))
+```
+
+After evaluating the odds ratios (OR) and their 95% confidence intervals, the three selected genes show significant effects on the **probability of Viral Infection** (the predicted outcome, Level 1).
+
+-   **TSPYL5** shows an OR of 1.565 (95% CI: 1.029–2.378), indicating that each unit increase in standardized expression raises the **odds of Viral Infection** by 56.5%.
+
+-   Similarly, **PECI** has an OR of 1.692 (95% CI: 1.117–2.562), reinforcing a positive effect, as higher expression also increases the **odds of Viral Infection**.
+
+-   In contrast, **RP5.860F19.3** has an OR of 0.466 (95% CI: 0.306–0.709), suggesting a **protective effect** against Viral Infection. Higher expression decreases the **odds of Viral Infection**, indicating that it predicts **Bacterial Infection**.
+
+Since the confidence intervals of these three genes **do not include 1**, their effects are statistically significant, supporting their relevance as robust predictive biomarkers.
+
+```{r}
+anova(best.model, test="Chisq")
+```
+
+Deviance analysis compares the "best.model" with the null model, confirming that including the genes TSPYL5, PECI, and RP5.860F19.3 significantly reduces deviance (Residual Dev. = 160.77 vs. Null Dev. = 193.82). Highly significant p-values for each gene added sequentially (all p \< 0.003) validate that these three genes collectively provide statistically robust and relevant information to **predict infection type**, substantially improving the model’s performance compared with a predictor-free scenario.
+
+### [14.]{style="color: red"} [Classification Performance Analysis (ROC and AUC)]{style="color:navy"}
+
+**a) Apparent validation of “best.model” using the same data that was used for model building.**
+
+```{r}
+lp_apparent <- predict(best.model, type = "link")  # linear predictors
+pred_apparent <- prediction(lp_apparent, data_model$infection)
+perf_apparent <- performance(pred_apparent, "tpr", "fpr")
+plot(perf_apparent, main = "ROC curve - Apparent validation", col = "black")
+abline(a = 0, b = 1, lty = 2, col = "red") 
+auc_apparent <- slot(performance(pred_apparent, "auc"), "y.values")[[1]] ## Calculate AUC
+auc_apparent
+```
+
+Apparent validation yields an AUC of 0.753, indicating that the model performs reasonably well in distinguishing viral from bacterial infections. In practical terms, it correctly differentiates between the two infection types in 75.3% of cases, performing better than chance. However, this result is overly optimistic because the model is evaluated using the same data on which it was trained.
+
+**b) Cross-validation with k = 5 for “best.model”.**
+
+Here, 5-fold cross-validation is applied to obtain an internal estimate of the model’s predictive ability.
+
+```{r}
+K <- 5
+n <- nrow(data_model)
+set.seed(123)
+fold <- sample(as.numeric(cut(1:n, breaks = K)))
+
+pred_cv <- numeric(n)
+
+for (i in 1:K) {
+  indTest <- which(fold == i)
+  indTrain <- which(fold != i)
+  
+  formula_best <- formula(best.model)
+  model_cv <- glm(formula_best, data = data_model[indTrain, ], family = "binomial")
+  
+  pred_cv[indTest] <- predict(model_cv, newdata = data_model[indTest, ], type = "link")
+}
+
+pred_cv_obj <- prediction(pred_cv, data_model$infection)
+perf_cv <- performance(pred_cv_obj, "tpr", "fpr")
+
+plot(perf_cv, main = "ROC curve - 5-fold CV", col = "black")
+abline(a = 0, b = 1, lty = 2, col = "red")
+
+auc_cv <- slot(performance(pred_cv_obj, "auc"), "y.values")[[1]]
+auc_cv
+```
+
+The 5-fold cross-validated AUC of 0.7199 provides a more realistic estimate of model performance. Its decrease relative to the apparent AUC (0.753) indicates mild overfitting, as expected. Despite this reduction, an AUC of 0.72 reflects good discriminative ability and supports the internal validity of the three-gene biomarker set for predicting infection type.
+
+**c) Though the cv-classification is better than the apparent classification, it still is over-estimating the real classification of "best-model". Discuss why and how to obtain a more accurate classification estimation (slides 262:264).**
+
+I think that cross-validation still overestimates the true performance of the model, because it does not remove the bias of the original sample and does not validate the full variable-selection procedure. For this reason, the AUC I obtain (0.7198937) represents only the internal validity of the model within this cohort, and it does not guarantee that the model would perform the same way in a new clinical setting.
+
+The most reliable way to estimate the real classification ability that is, the generalization performance is through external validation.
+
+In external validation, I would apply my final model to an independent dataset from another study or center, the AUC from that dataset would provide the strongest evidence of external validity. If no external data are available, I would use an initial split of the sample, creating a training set (for model development and cross-validation) and a test set that is kept separate and used only for the final evaluation.
+
+### [15.]{style="color: red"} [Variable Selection using LASSO Regression]{style="color: navy"}
+
+First, before applying LASSO, the design matrix X1 is defined, including the 50 scaled genes and the adjustment variable age. The response variable Y is defined as the infection type, coded as 0/1.
+
+```{r}
+genes50 <- scale(viraldata[, 8:57])
+age <- viraldata$age
+X1 <- as.matrix(cbind(genes50, age))
+Y <- as.numeric(viraldata$infection)
+dim(X1)
+```
+
+The predictor matrix X1 is correctly defined with 140 observations and 51 variables (50 genes plus age). Second, the penalized logistic regression model (glmnet) is fitted using alpha = 1, which specifies the LASSO penalty.
+
+The coefficient path is then visualized to show how predictors are progressively removed as the penalty increases.
+
+```{r}
+
+mlasso <- glmnet(X1, Y, standardize = TRUE, alpha = 1, family = "binomial") # LASSO: alpha=1
+
+plot(mlasso, xvar = "lambda", label = TRUE, main = "Coeficientes LASSO - 50 genes + age")
+```
+
+The genes whose coefficients reach zero first are the least informative. Only a small subset of genes and/or age remains as the penalty becomes stronger.
+
+Third, cross-validation (cv.glmnet) is used to select the optimal penalty parameter (lambda) and identify the simplest model that maintains adequate accuracy. The most parsimonious lambda is then chosen.
+
+```{r}
+set.seed(1234)
+cv.lasso <- cv.glmnet(X1, Y, standardize = TRUE, family = "binomial")
+plot(cv.lasso, main = "Cross-Validation para LASSO")
+```
+
+Finally, the model coefficients at the optimal penalty value are extracted to identify the final and minimal set of biomarkers selected by LASSO.
+
+```{r}
+cv.lasso$lambda.min
+```
+
+```{r}
+coef(mlasso, s = cv.lasso$lambda.min)
+```
+
+The LASSO penalty forces the coefficients of irrelevant predictors to zero. The analysis selects a compact panel of seven genes as the most efficient genetic signature for classification. This selection removes 43 genes and the variable age, indicating that age does not add predictive value to the model. RFC4 emerges as the strongest predictor of viral infection (positive coefficient), followed by FGF18, GPR126, and TSPYL5. Conversely, MMP9, RP5.860F19.3, and Contig40831_RC act as predictors of bacterial infection (negative coefficients).
+
+```{r}
+ cv.lasso$lambda.1se
+```
+
+```{r}
+  coef(mlasso, s=cv.lasso$lambda.1se)
+```
+
+The parsimonious LASSO model selects a minimal five-gene signature for classification, achieving high robustness under the strictest landa. The variable age is removed, confirming that the predictive power relies exclusively on gene expression.
+
+RFC4 emerges as the main predictor of viral infection, whereas MMP9 and RP5.860F19.3 predict bacterial infection.
+
+Overall, the LASSO analysis complements the Stepwise results by validating the importance of the genetic signature and providing a more compact and robust biomarker panel. While the Stepwise model identified RP5.860F19.3 as the strongest statistical predictor of bacterial infection, the LASSO model consolidates a final five-gene panel in which RFC4 becomes the most influential positive predictor of viral infection, offering the most efficient bidirectional discriminative signature.
+
+### [16.]{style="color: red"} [Kaplan-Meier Survival Analysis for Symptom Duration]{style="color:navy"}
+
+Kaplan–Meier analysis is applied to estimate the survival function, which in this context represents the probability that symptoms persist over time (stime).
+
+The aim is to compare the recovery speed—defined as the time to symptom resolution (sind = 1)—between viral and bacterial infections. The Log-Rank test is then used to assess whether the difference between both survival curves is statistically significant.
+
+```{r}
+viraldata$sind_num <- as.numeric(as.character(viraldata$sind))
+viraldata$infection_factor <- as.factor(viraldata$infection)
+surv_obj <- Surv(viraldata$stime, viraldata$sind_num)
+
+km_infection <- survfit(surv_obj ~ viraldata$infection_factor)
+
+plot(km_infection, 
+     main = "Kaplan-Meier Curve: Symptom Resolution by Infection Type", 
+     xlab = "Stime(days)", 
+     ylab = "Probability of Symptom Persistence (S(t)) ",
+     col = c("skyblue", "blue"), 
+     lty = 1)
+
+legend("bottomleft", 
+       col = c("skyblue", "blue"), 
+       legend = c("Bacterial (0)", "Viral (1)"), 
+       lty = 1,
+       bty = "n")
+
+survdiff(surv_obj ~ viraldata$infection_factor)
+```
+
+The Log-Rank test results indicate no statistically significant difference in symptom duration (stime) between patients with bacterial (0) and viral (1) infections. The Kaplan–Meier curves show that the time to symptom resolution is similar for both bacterial and viral infections.
+
+This finding is consistent with Section 10, where the clinical association between infection type and hospitalization was also not statistically significant (p = 0.389).
+
+### [17.]{style="color: red"} [Cox Regression Model for Symptom Duration]{style="color:navy"}
+
+The Cox proportional hazards regression model (coxph) is applied to determine which clinical factors (covariates) influence the risk of symptom resolution. Categorical variables such as gender, hospitalization, and ancestry have been previously confirmed to be coded as factors.
+
+```{r}
+surv_obj <- Surv(viraldata$stime, viraldata$sind_num)
+cox_model <- coxph(surv_obj ~ age + gender + hosp + ancestry, data = viraldata)
+summary(cox_model)
+```
+
+The Cox regression model that includes only clinical variables is not a significant predictor of the overall time to symptom resolution (p = 0.2).
+
+However, at the individual level, age is a significant predictor of symptom duration. The hazard ratio (HR = 0.94) indicates that older patients experience a slower rate of symptom resolution and require more time to recover compared with younger patients, and this effect is statistically significant.
+
+Once the Cox proportional hazards regression model is fitted, it is essential to visualize the baseline survival function and to assess the quality of the model fit through the analysis of residuals.
+
+```{r}
+cox_fit <- survfit(cox_model)
+plot(cox_fit, 
+     main = "Baseline Survival Function",
+     xlab = "Time to Symptom Resolution (days)",
+     ylab = "Survival Probability")
+```
+
+The baseline survival function shows that, for a reference patient, approximately 40% of patients experience symptom resolution within the first 15 days, with greater certainty of the estimate at earlier time points.
+
+```{r}
+plot(residuals(cox_model),
+     main = "Cox Model Residuals",
+     xlab = "Index",
+     ylab = "residualas(cox_model)")
+abline(h = 0, col = "red", lty = 2)
+```
+
+The residual plot of the Cox model, where the residuals are randomly scattered around the zero line, suggests that the model fits the data reasonably well. Visually, no major or obvious issues such as heteroscedasticity or misspecification of the functional form of the covariates are observed.
+
+In summary, while age significantly influences symptom duration, the clinical covariates assessed provide insufficient explanatory power for predicting recovery times in this cohort.
+
+## [Conclusions]{style="color: navy"}
+
+This report presents a comprehensive statistical analysis of 140 patients with acute diarrhea, aimed at identifying a robust multigene biomarker signature to distinguish viral from bacterial infections.
+
+The analysis demonstrates that accurate differential diagnosis relies primarily on molecular signatures. Unsupervised methods (PCA and K-Means) reveal a clear biological separation of patient cohorts according to gene expression profiles and infectious etiology.
+
+Variable selection methods (Stepwise and LASSO) identify a compact and efficient biomarker panel, excluding 43 irrelevant genes and all clinical factors. The final biomarker signature comprises multiple genes, with **RP5.860F19.3** emerging as the strongest predictor of bacterial infection and **RFC4** as the most potent viral predictor, supported by **TSPYL5** and **PECI**. This multigene panel achieves good internal validity (cross-validated AUC = 0.72).
+
+Clinical variables are largely ineffective for classification or prognosis. Survival analyses indicate no significant difference in symptom duration between viral and bacterial infections, and the Cox model fails to predict recovery time. Age is the only clinical factor influencing prognosis, with older patients exhibiting slower symptom resolution.
+
+The strong internal validity supports further research focusing on external validation of this multigene panel in independent cohorts and its potential translation into a rapid clinical diagnostic tool. Additional studies should explore the biological roles of RP5.860F19.3 and other key genes to understand the mechanisms underlying bacterial infections and to identify potential therapeutic targets.
+
+## [References]{style="color: navy"}
+
+Akhondi, H., Goldin, J., & Simonsen, K. A. (2025, January 21). Bacterial diarrhea. In StatPearls. StatPearls Publishing. <https://www.ncbi.nlm.nih.gov/books/NBK551643/>
+
+Herranz-Ulldemolins et al. (2025). Etiological, Clinical, and Epidemiological Characteristics of Acute Viral Gastroenteritis in an Adult Population in a Tertiary Level Hospital in Spain. Infectious Diseases and Therapy, 14(1), 121–132. <https://doi.org/10.1007/s40121-024-01076-0>
+
+Sun, H., & Li, X. (2017). Metabolic Reprogramming in Resting and Activated Immune Cells. Metabolomics : open access, 7(1), 188. <https://doi.org/10.4172/2153-0769.1000188>
+
+## [Appendix]{style="color: navy"}
+
+**Subsection 4**
+
+-   Kmeans and infection
+
+```{r}
+oddsratio(table_kmeans_inf)  
+oddsratio
+```
+
+-   Kmeans and hospitalization
+
+```{r}
+oddsratio(table_kmeans_hosp) 
+oddsratio
+```

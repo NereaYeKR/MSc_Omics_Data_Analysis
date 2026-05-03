@@ -1,0 +1,561 @@
+---
+title: "MS-based Metabolomics"
+author: "Nerea Ye"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output: 
+  html_document:
+    highlight: default
+    theme: readable 
+    toc: yes 
+    toc_depth: 3
+    toc_float: TRUE
+---
+
+```{=html}
+<style type="text/css">
+
+h1.title {
+  color:darkred;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+library(xcms)
+library(MsExperiment)
+library(Spectra)
+library(knitr)
+library(RColorBrewer)
+library(MetaboCoreUtils)
+library(MetaboAnnotation)
+library(AnnotationHub)
+library(CompoundDb)
+library(MsBackendMsp)
+```
+
+## [Exercise]{style="color:navy"} [1]{style="color:red"}
+
+### [1.1]{style="color:red"} [Summarise in your own words the biological background as per described inSamino et al. (2015).]{style="color:navy"}
+
+Samino et al. (2015) investigated hyperinsulinemic androgen excess (HIAE), an early metabolic phenotype in non-obese adolescents that represents a very early stage of the polycystic ovary syndrome (PCOS) spectrum and its associated metabolic complications. This condition often precedes, by several years, the development of anovulatory infertility, metabolic syndrome, type 2 diabetes, and cardiovascular disease, making it a critical window for detecting metabolic disturbances before classical clinical markers appear. The study included 12 adolescents (approximately 16 years old, with normal BMI) presenting HIAE and 14 age matched healthy controls. Patients were required to exhibit hyperinsulinemia (either fasting or post oral glucose load) alongside clinical and biochemical hyperandrogenism, while concurrent endocrine or metabolic disorders, including glucose intolerance and diabetes, were exclusion criteria. This ensured that observed alterations were not secondary to overt hyperglycemia or dyslipidemia.
+
+Biologically, these adolescents, despite maintaining normal glycemia and triglyceride levels, already display early insulin resistance coupled with systemic redox imbalance. Metabolomic analyses revealed increased serum methionine sulfoxide and site specific oxidation of methionine 148 in apolipoprotein-A1 (apo-A1). This modification is functionally significant because apo-A1 is essential for the maturation and protective activity of HDL, its oxidation impairs the formation of large, functional HDL particles, thereby disrupting reverse cholesterol transport and the antioxidant properties of these lipoproteins. Additionally, alterations in the Y-glutamyl (glutathione) cycle indicate a compensatory activation of the antioxidant system in response to increased oxidative stress.
+
+Collectively, these findings suggest that redox imbalance and early HDL dysfunction occur before the onset of glucose intolerance or hypertriglyceridemia, representing potential initiating mechanisms in the progression toward metabolic syndrome. Supporting the biological and clinical relevance of these early changes, an 18 month intervention with low dose pioglitazone, metformin, and flutamide (PioFluMet) partially restored oxidative markers toward levels observed in healthy adolescents.
+
+### [1.2]{style="color:red"} [What type of metabolomic approaches were used to analyse the serum samples? Were they untargeted or/and targeted?]{style="color:navy"}
+
+Both **untargeted** and **targeted** metabolomic approaches were used.
+
+The **untargeted analysis** was performed using **H-NMR** and **LC-ESI-QTOF MS combined with MS/MS**, allowing broad metabolite detection and structural identification.
+
+For instance, **glycine was measured by H-NMR**, while **LC-MS/MS revealed metabolic alterations such as increased methionine oxidation**.
+
+The **targeted** approach used **UHPLC coupled to a triple quadrupole (QqQ) MS in MRM mode** to quantify specific metabolites.
+
+### [1.3]{style="color:red"} [For the untargeted analysis, what type of chromatography was used? Was it normal and/or reverse phase? Which is the rationale of performing different chromatographies?]{style="color:navy"}
+
+Untargeted LC-MS analysis was performed on serum samples using two complementary chromatographic methods: **reverse-phase (RP-C18)** and **HILIC**.
+
+In **RP-C18 chromatography**, the stationary phase is **non-polar (C18 column),** while the mobile phase consists of water **with 0.1% formic acid (A)** and **acetonitrile with 0.1% formic acid (B)**. This approach is suitable for separating **non-polar and moderately polar metabolites**.
+
+In **HILIC**, the stationary phase is **polar**, and the mobile phase consists of **aqueous** **ammonium acetate and acetonitrile**. This method is used to retain and separate highly **polar metabolites**, such as **amino acids and redox-related compounds**.
+
+The rationale for combining both techniques is to maximize metabolome coverage, since metabolites span a wide range of polarities: RP-C18 improves detection of hydrophobic compounds, while HILIC enhances the analysis of polar metabolites.
+
+### [1.4]{style="color:red"} [What type of MS-instrument was used?]{style="color:navy"}
+
+For untargeted metabolomic analysis, a **Quadrupole Time-of-Flight (QTOF) mass spectrometer (Agilent 6550)** was used. For targeted metabolomics, a **triple quadrupole (QqQ) mass spectrometer (Agilent 6490)** was employed. Additionally, a **MALDI-TOF/TOF mass spectrometer** was used for the specific analysis of apo-A1 protein oxidation.
+
+Ionization was performed using **electrospray ionization (ESI)** in **positive mode (ESI+)** for all LC-MS analyses.
+
+### [1.5]{style="color:red"} [What type of ionization and ionization modes were used?]{style="color:navy"}
+
+**Electrospray ionization (ESI)** was used. Regarding ionization modes, the study specifies the use of **positive mode (ESI+)** for LC-MS analyses and positive reflectron mode for MALDI-TOF analyses.
+
+## [Exercise]{style="color:navy"} [2]{style="color:red"}
+
+Before the sections are resolved, the data is downloaded and prepared for subsequent analysis.
+
+```{r, results='hide'}
+# Define files containing empirical data
+path.mzXML <- "./data/ HILIC ESI(+)MS1"
+mzXML.files <- list.files(path.mzXML, pattern = ".mzXML", 
+                         recursive = TRUE, full.names = TRUE)
+
+# The empty MsExperiment object was created and the files were loaded
+msexp <- MsExperiment()
+experimentFiles(msexp) <- MsExperimentFiles(mzmls = mzXML.files)
+
+# "The sampleData object is created, utilizing dirname() to identify the file's directory and basename() to retain the folder names, specifically: CTR, HIAE, PIOFLUMET, and QC
+sampleData(msexp) <- DataFrame(
+    samples = gsub(".mzXML", "", basename(mzXML.files)),
+    pheno = basename(dirname(mzXML.files)) 
+)
+
+# The spectra are loaded and linked to the previously created object
+spectra(msexp) <- Spectra(mzXML.files, backend = MsBackendMzR())
+
+# First, the experimental files are linked to the samples to determine the number of samples present for inclusion in the c(1:40) range
+sampleData(msexp)$samples
+msexp <- linkSampleData(msexp, with = "experimentFiles.mzmls", 
+                        sampleIndex = c(1:40), withIndex = c(1:40))
+
+# Second, link the experimental files to the spectra origin files
+sampleData(msexp)$raw_file <- normalizePath(mzXML.files)
+msexp <- linkSampleData(msexp, with = "sampleData.raw_file = spectra.dataOrigin")
+
+msexp
+```
+
+### [2.1]{style="color:red"} [How many experimental groups were considered? How many biological replicates were measured for each experimental group?]{style="color:navy"}
+
+A total of four groups were identified in the dataset: three biological groups (CTR, HIAE, and PIOFLUMET), used to study phenotype and treatment effects, and one technical quality control group (QC) to ensure analytical reproducibility.
+
+Regarding biological replicates, the CTR group includes 14 samples (age-, weight-, and ethnicity-matched healthy controls), the HIAE group comprises 12 samples (young, non-obese HIAE girls), and the PIOFLUMET group contains 6 samples corresponding to individuals after 18 months of treatment.
+
+These numbers are consistent with the study by Samino et al. and the MetaboLights dataset (MTBLS103), which reports a total of 32 samples (14 + 12 + 6), with PIOFLUMET samples labeled as “TREAT.”
+
+```{r}
+kable(as.data.frame(table(sampleData(msexp)$pheno)))
+```
+
+### [2.2]{style="color:red"} [How much did the entire chromatographic run span for each file?]{style="color:navy"}
+
+A total of 40 files are included, as previously described (14 CTR, 12 HIAE, 6 PIOFLUMET, and 8 QC). The first retention times correspond to the CTR samples, followed sequentially by HIAE, and so on. These values represent the duration of the chromatographic run for each file, expressed in seconds. As observed, the approximate duration ranges between 597 and 599 seconds (about 10 minutes).
+
+Although the protocol text indicates that the gradient ends at 6 minutes, the complete chromatographic run recorded in the .mzXML files is approximately 10 minutes (599 seconds). This occurs because data acquisition continues during the column washing and re equilibration phases in HILIC chromatography. This is confirmed by calculating the difference between the initial and final scan times of the spectra in R. This information is consistent with the protocol description provided in MetaboLights MTBLS103.
+
+```{r}
+# The total chromatography duration is calculated for each file
+spectra(msexp) |> 
+  rtime() |> 
+  split(fromFile(msexp)) |> 
+  lapply(function(x) diff(range(x)))
+```
+
+### [2.3]{style="color:red"} [Overlay the base peak chromatogram (BPC) for all samples and color-code them according to different experimental groups]{style="color:navy"}
+
+The base peak chromatograms (BPCs) of the 40 samples were overlaid using a color scheme consistent with the visual identity reported by Samino et al.: red (CTR, healthy control adolescents), blue (HIAE, hyperinsulinemic androgen excess patients), green (PIOFLUMET, patients treated with combined therapy for 18 months), and purple (QC, technical quality control samples).
+
+The BPC visualization shows excellent overlap of signals along the retention time axis for all groups, indicating high analytical stability throughout the aprox. 600 second HILIC chromatographic run.
+
+```{r}
+# Extract and plot a BPC
+bpc <- chromatogram(msexp, aggregationFun = "max")
+
+# Colour them according to experimental groups
+group_colors <- brewer.pal(9, "Set1")[1:length(unique(sampleData(msexp)$pheno))]
+names(group_colors) <- unique(sampleData(msexp)$pheno)
+
+# Plot BPC according to experimental conditions
+plot(bpc, col = group_colors[msexp@sampleData$pheno], main = "Figure 1. BPC")
+legend("topright", 
+       legend = names(group_colors), 
+       fill = group_colors, 
+       cex = 0.8)
+```
+
+### [2.4]{style="color:red"} [Extract Methionine, Met ion chromatograms (hint: retention time (Met) \~ 293 seconds). Which sample does apparently present higher levels of Met in the MS1 data?. Plot the extracted ion chromatogram for this sample. Can you confirm this peak being Met from MS1 data?]{style="color:navy"}
+
+The extracted ion chromatogram (EIC) for methionine (RT aprox. 293 s) shows a more intense signal in the control samples compared to the HIAE samples, indicating higher apparent MS1 levels of methionine in the control group. The chromatographic peak at approximately 293 s is clearly observed in both groups, but with lower intensity in HIAE, consistent with the findings reported in the article, where decreased methionine levels are described in HIAE girls together with increased methionine sulfoxide, suggesting enhanced oxidation of methionine. However, based only on MS1 data, this peak cannot be unequivocally confirmed as methionine, since MS1 information alone only allows a putative assignment, and full identification would require MS/MS spectra and retention time matching against an authentic standard (Level 1 confidence according to Schymanski).
+
+```{r}
+# Theoretical m/z for Met [M+H]+
+mass_met <- MetaboCoreUtils::calculateMass("C5H11NO2S")
+mz_met <- MetaboCoreUtils::mass2mz(x = mass_met, adduct = "[M+H]+") |> as.numeric()
+
+# Extraction of the EIC within an RT window of approximately 293s
+met_chr <- chromatogram(msexp, rt = c(280, 310), 
+                        mz = mz_met + c(-0.005, 0.005), 
+                        aggregationFun = "max")
+
+# Visualization of methionine EICs colored by group
+plot(met_chr, col = group_colors[msexp@sampleData$pheno],
+     main = "Figure 2. EIC Met")
+
+# Extraction of maximum intensity per sample
+met_int <- sapply(met_chr, function(x) max(intensity(x)))
+
+# Identification of the sample with the maximum intensity within the retention window
+max_intensities <- sapply(met_chr, function(x) max(intensity(x), na.rm = TRUE))
+max_idx <- which.max(max_intensities)
+sample_max_met <- sampleData(msexp)$samples[max_idx]
+
+# Plotting of that sample only
+pheno_max <- sampleData(msexp)$pheno[max_idx]
+plot(met_chr[, max_idx], 
+     col = group_colors[pheno_max], 
+     main = paste("Figure 3. EIC of Met - Sample:", sample_max_met))
+legend("topright", 
+       legend = pheno_max, 
+       fill = group_colors[pheno_max], 
+       cex = 0.8)
+```
+
+### [2.5]{style="color:red"} [Read MS/MS spectrum for Met from the following HILIC ESI(+)-MS/MS (1) file ([M+H]+ ) and compare to those MS/MS spectra tabulated on MassBank. Compute similarity scores and comment on it. Which level of ID would you be obtaining from these empirical data?]{style="color:navy"}
+
+```{r, results='hide'}
+# Reading of the MS/MS spectrum for Met from the HILIC ESI(+)-MS/MS file
+msms_file <- "./data/CTR_Tram1.mzML"
+sp_msms <- Spectra(msms_file, backend = MsBackendMzR())
+
+# Filtering for MS/MS spectra only
+sp_ms2 <- filterMsLevel(sp_msms, msLevel = 2)
+length(sp_ms2)
+
+# Isolation of spectra matching the Met precursor using the mz_met previously calculated (Section 2.4)
+
+sp_met <- filterPrecursorMzValues(sp_ms2, mz = mz_met, ppm = 15)
+length(sp_met)
+
+# Spectral preprocessing and normalization
+low_int <- function(x, ...) {
+    x > max(x, na.rm = TRUE) * 0.30
+}
+
+norm_int <- function(x, ...) {
+    maxint <- max(x[, "intensity"], na.rm = TRUE)
+    x[, "intensity"] <- 100 * x[, "intensity"] / maxint
+    x
+}
+
+sps_proc <- sp_met |>
+  filterIntensity(intensity = low_int) |>
+  addProcessing(norm_int)
+
+# Loading of the reference from MassBank
+ah <- AnnotationHub()
+query(ah, "MassBank")
+mb <- ah[["AH119519"]] 
+mbank <- Spectra(mb)
+
+# Subsampling of the library for the Met precursor
+mbank_met <- filterPrecursorMzValues(mbank, mz = mz_met, ppm = 10)
+
+# Spectral comparison via consensus and dot product
+sim_matrix <- compareSpectra(sps_proc, mbank_met, ppm = 20)
+
+# Identification of the best match
+best_match_score <- max(sim_matrix, na.rm = TRUE)
+best_match_score
+idx <- which(sim_matrix == best_match_score, arr.ind = TRUE)
+idx
+```
+
+Analysis of the methionine (Met) MS/MS spectrum from the HILIC ESI(+)-MS/MS file was performed by filtering MS2 spectra corresponding to the precursor (15 ppm), yielding 26 candidate spectra. Following preprocessing (noise removal, removal of intensities \<30%, and 0–100 normalization), spectral comparison against the MassBank library using cosine similarity was conducted, resulting in a maximum similarity score of 0.8488, indicating high spectral concordance.
+
+The mirror plot confirms a global match with the characteristic methionine fragmentation pattern, including diagnostic ions such as m/z 61.01, corresponding to the sulfonium fragment [CH3SCH2]+ and confirming the presence of sulfur in the side chain, m/z 56.04, assigned to hydrocarbon rearrangement fragments and signals consistent with m/z 104, associated with the loss of the carboxyl group [M−COOH]+, typical of alpha amino acids. Under the experimental conditions, the base peak corresponds to m/z 56.04, followed by m/z 61.01, while m/z 104 shows lower intensity, likely due to differences in collision energy and instrumental settings relative to reference spectra.
+
+These fragmentation patterns are consistent with the literature on sulfur containing amino acids, as reported in spectral databases such as the NIST Mass Spectral Library, which describe these characteristic positive mode fragmentation pathways for methionine.
+
+In terms of spectral matching, idx corresponds to the result of locating the coordinates of the maximum value within the similarity matrix (sim_matrix), identifying the best match between experimental and library spectra.
+
+According to the Metabolomics Standards Initiative (MSI) criteria (Sumner et al., 2007, Nat. Biotechnol.), this result corresponds to a Level 2 identification (putatively annotated compound), as it is based on accurate precursor matching and high spectral similarity with public libraries, without confirmation using an authentic standard analyzed under identical experimental conditions.
+
+```{r}
+# Mirror plot visualization for final confirmation
+plotSpectraMirror(sps_proc[idx[1, "row"]], mbank_met[idx[1, "col"]], 
+                  labels = function(z) format(mz(z)[[1L]], digits = 6), 
+                  labelSrt = -30, labelPos = 2, 
+                  labelOffset = 0.1, ylim = c(-150, 150), 
+                  ppm = 150, 
+                  main = "Figure 4. MS/MS Mirror Plot: Methionine (Sample vs MassBank
+                  Reference)"
+                  )
+```
+
+## [Exercise]{style="color:navy"} [3]{style="color:red"}
+
+### [3.1]{style="color:red"} [Explain in your own words each one of the steps in the xcms workflow. For the experimental conditions state: How many peaks were detected on average per sample? How many features were finally detected?]{style="color:navy"}
+
+The main objective of the xcms package is to transform raw data into a feature matrix defined by m/z–RT pairs. To carry out this process, the workflow is divided into four main steps, which are as follows:
+
+**1. Peak detection**
+
+First, chromatographic peak detection is performed individually for each of the 40 samples. This process makes it possible to identify true signals corresponding to metabolites, distinguishing them from background noise. For this purpose, the CentWave algorithm is used, which is particularly suitable for high resolution data and detects peaks based on their shape and signal to noise ratio.
+
+```{r}
+# Adapt cw param to those pre-set in on-line xcms
+cwp <- CentWaveParam(ppm = 15, 
+              peakwidth = c(5, 20),snthresh = 6, 
+              prefilter = c(3, 100),mzCenterFun = "wMean", 
+              integrate = 1L,mzdiff = -0.001, fitgauss = FALSE, 
+              noise = 0, verboseColumns = FALSE, 
+              roiList = list(), firstBaselineCheck = TRUE, 
+              roiScales = numeric())
+
+# Perform peak detection
+msexp <- findChromPeaks(msexp, param = cwp)
+
+# Count the number of chromatographic peaks detected per sample
+peaks_per_sample <- chromPeaks(msexp)[, "sample"] |> table()
+print(peaks_per_sample)
+```
+
+**2. Aligment**
+
+Next, retention time deviations between samples are corrected. These variations are inherent to chromatographic systems and can hinder direct comparison between samples. In this case, the Obiwarp algorithm is used, which performs a global alignment by optimizing the correspondence of signals along the time axis.
+
+```{r}
+msexp <- adjustRtime(msexp, param = ObiwarpParam(binSize = 1))
+```
+
+**3. Correspondence**
+
+Subsequently, detected peaks from different samples that exhibit similar m/z and retention time values are grouped into a single feature. This step makes it possible to identify signals corresponding to the same metabolite across the entire dataset. For this purpose, the PeakDensity method is used, which groups peaks based on their density in the m/z–RT space.
+
+```{r}
+pdp <- PeakDensityParam(sampleGroups = sampleData(msexp)$pheno,
+                        minFraction = 0.8, 
+                        bw = 5, binSize = 0.015)
+
+# Perform the Correspondence analysis
+msexp <- groupChromPeaks(msexp, param = pdp)
+```
+
+**4. Gap filling**
+
+Subsequently, detected peaks from different samples that exhibit similar m/z and retention time values are grouped into a single feature. This step makes it possible to identify signals corresponding to the same metabolite across the entire dataset. For this purpose, the PeakDensity method is used, which groups peaks based on their density in the m/z–RT space.
+
+```{r, results='hide'}
+msexp <- fillChromPeaks(msexp, param = ChromPeakAreaParam())
+msexp
+```
+
+On average, 21765.6 peaks were detected per sample, reflecting the complexity of the analyzed metabolic profile. After the grouping process, a total of 13513 features were obtained, corresponding to signals that are consistent across the set of samples.
+
+```{r, results='hide'}
+# The feature definitions are extracted
+mzRT.info <- featureDefinitions(msexp)
+
+# Calculation of the mean number of peaks and the number of features
+num_peaks <- nrow(chromPeaks(msexp)) 
+avg_peaks <- num_peaks / length(mzXML.files) 
+avg_peaks
+num_features <- nrow(mzRT.info)
+num_features
+```
+
+### [3.2]{style="color:red"} [Obtain your mzRT feature table. Which mzRT feature represents Methionine Sulfoxide, MetSO as [M+H]+ ion? (hint: retention time (MetSO) \~ 341 seconds). Search in the HMDB the exact mass corresponding to this mzRT feature considering 15 ppm error. How many hits do your retrieve? Which molecules do they represent?]{style="color:navy"}
+
+After data processing using XCMS, feature FT00673 is identified as the most likely candidate to represent methionine sulfoxide (MetSO), with a median m/z value of 166.0529 and a retention time of 341.22 seconds.
+
+```{r}
+# Theoretical m/z for MetSO [M+H]+
+mass_metso <- MetaboCoreUtils::calculateMass("C5H11NO3S")
+mz_metso <- MetaboCoreUtils::mass2mz(x = mass_metso, adduct = "[M+H]+") |> as.numeric()
+
+# ppm error
+error_ppm <- 15 
+mmu_min <- mz_metso - (error_ppm * mz_metso / 1e6)
+mmu_max <- mz_metso + (error_ppm * mz_metso / 1e6)
+
+# Extract feature table
+mzRT.info <- featureDefinitions(msexp)
+
+# Convert safely to data.frame
+mzRT.df <- as.data.frame(mzRT.info)
+
+# Identify MetSO feature (RT ~ 341 s)
+metso_feature <- mzRT.info[
+  mzRT.info$rtmed > 330 & mzRT.info$rtmed < 350 &
+  mzRT.info$mzmed > mmu_min &
+  mzRT.info$mzmed < mmu_max, ]
+
+metso_feature
+```
+
+Upon entering this exact mass into the HMDB LC–MS Search tool with a tolerance of 15 ppm, four matches are obtained that share the same molecular formula (C5H11NO3S) and a monoisotopic mass of 165.0460 Da.
+
+Among the proposed molecules are:
+
+-   2-Hydroxy-L-methionine (HMDB0002005)
+-   Methionine sulfoxide (HMDB0002005)
+-   Ethiin (HMDB0037057)
+-   D-Methionine (S)-S-oxide (HMDB0250776)
+
+![](images/clipboard-2292712684.png)
+
+All of them show a very low mass error (2 ppm) relative to the experimental value. Although the HMDB search returns different optical isomers (such as D and L forms), the study by Samino et al. (2015) confirms this identification through comparison of fragmentation spectra and retention times with a pure chemical standard, achieving a level 1 identification. Furthermore, the authors demonstrated that this signal is of biological origin and not an analytical artifact through experiments using isotopically labeled methionine (Met-d3), thereby reinforcing the robustness of this feature as a biomarker of apolipoprotein A1 (apoA1) oxidation in patients with HIAE.
+
+This identification is particularly relevant from a biological perspective, as elevated levels of MetSO in the serum of patients with HIAE are associated with oxidation of the methionine 148 residue in apolipoprotein A1 (apoA1). This oxidative modification alters the activity of the enzyme LCAT, thereby impairing the proper maturation of high density lipoproteins (HDL). In addition, a significant negative correlation (r = −0.7) has been reported between serum MetSO levels and the proportion of large HDL particles, which are considered functionally mature. Moreover, the study shows that after 18 months of treatment with PioFluMet polytherapy, MetSO levels decrease to values comparable to those of the control group, suggesting a restoration of redox balance.
+
+### [3.3]{style="color:red"} [Compare MetSO MS/MS data in HILIC ESI(+)-MS/MS (2) to the following NIST entry. Are there any matching fragments?. If yes, which ones? Assuming a good MS/MS match which level of ID would you be reaching for MetSO?]{style="color:navy"}
+
+```{r, results='hide'}
+# Reading of the MS/MS spectrum for Met from the HILIC ESI(+)-MS/MS file
+msms_file2 <- "./data/PCOS_Tram2.mzML"
+sp_msms2 <- Spectra(msms_file2, backend = MsBackendMzR())
+
+# Filtering for MS/MS spectra only
+sp_ms2_2 <- filterMsLevel(sp_msms2, msLevel = 2)
+length(sp_ms2_2)
+
+# Isolation of spectra matching the MetSO precursor using the mz_metso previously calculated (Section 3.2)
+sp_metso <- filterPrecursorMzValues(sp_ms2_2, mz = mz_metso, ppm = 15)
+length(sp_metso)
+
+# Spectral preprocessing and normalization
+low_int <- function(x, ...) {
+    x > max(x, na.rm = TRUE) * 0.05
+}
+
+norm_int <- function(x, ...) {
+    maxint <- max(x[, "intensity"], na.rm = TRUE)
+    x[, "intensity"] <- 100 * x[, "intensity"] / maxint
+    x
+}
+
+sps_proc2 <- sp_metso |>
+  filterMzRange(c(50, 200)) |>    
+  filterIntensity(intensity = low_int) |>
+  addProcessing(norm_int)
+
+# Load NIST library
+nist_file <- "./data/MetSONIST20eV.MSPEC"
+sp_nist <- Spectra(nist_file, source = MsBackendMsp())
+
+# Spectral comparison 
+sim_metso <- compareSpectra(sps_proc2, sp_nist, ppm = 150)
+
+# Identification of the best match
+best_score_metso <- max(sim_metso, na.rm = TRUE)
+best_score_metso
+
+idx2 <- which(sim_metso == best_score_metso, arr.ind = TRUE)
+idx2
+```
+
+Analysis of the methionine sulfoxide (MetSO) MS/MS spectrum from the HILIC ESI(+)-MS/MS file was performed by filtering MS2 spectra matching the precursor m/z (15 ppm), yielding 11 candidate spectra. After preprocessing (noise removal with a 5% base peak threshold, m/z 50–200 filtering, and 0–100 intensity normalization), spectral comparison against the NIST library (20 eV) was conducted, resulting in a maximum cosine similarity of 0.155, indicating low global similarity but relevant structural concordance.
+
+The mirror plot reveals key diagnostic fragments consistent with MetSO, including m/z 56.0490 (amino acid backbone fragmentation), m/z 102.0544 (specific diagnostic ion for methionine sulfoxide), m/z 149.0271 ([M+H−NH3]+ loss), and the precursor ion at m/z 166.0857 ([M+H]+). Despite the low similarity score, the presence of these fragments supports the structural assignment, with discrepancies mainly arising from differences in relative ion intensities, particularly the dominance of m/z 74.0236 as base peak in the experimental data versus precursor dominated NIST spectra, likely reflecting differences in collision energy conditions.
+
+```{r}
+plotSpectraMirror(sps_proc2[idx2], sp_nist[1],
+                  labels = function(z) format(mz(z)[[1L]], digits = 6),
+                  labelSrt = -30, labelPos = 2,
+                  labelOffset = 0.1,
+                  ylim = c(-150, 150),
+                  ppm = 150,
+                  main = " Figure 5. MS/MS Mirror Plot: MetSO (Sample vs NIST)")
+```
+
+## [Exercise]{style="color:navy"} [4]{style="color:red"}
+
+### [4.1]{style="color:red"} [Comment on your PCA scores plot. Interpret it. How does it compares to the one in Figure 5, panel A?. Why do you think they are different?]{style="color:navy"}
+
+The PCA scores plot shows good analytical stability, as the quality control (QC) samples are tightly clustered, indicating low technical variability and an adequate preprocessing workflow. The first two principal components explain 36.7% of the total variance (PC1: 22.5%, PC2: 14.2%), which is typical in untargeted metabolomics due to the high complexity of the dataset. A partial separation between groups can be observed, with a tendency to distinguish HIAE from controls, although some overlap is present. The PIOFLUMET group appears more clearly separated, located in a distinct region of the scores plot.
+
+```{r}
+# Intensity matrix
+feat_mat <- featureValues(msexp, method = "sum", value = "into")
+
+# Check if there's Na or not, because the PCA was giving me an error
+sum(is.na(feat_mat)) # Indeed there are 35229 NAs
+
+# Preparing the matrix for PCA. We replace the remaining NAs with 0 to allow for mathematical calculation.
+feat_mat[is.na(feat_mat)] <- 0
+
+# Standardization and PCA
+pca <- prcomp(t(feat_mat), center = TRUE, scale. = TRUE)
+
+# Calculating the variance for the axes
+pc1_var <- round(summary(pca)$importance[2, 1] * 100, 1)
+pc2_var <- round(summary(pca)$importance[2, 2] * 100, 1)
+
+# Scores Chart
+plot(pca$x[, 1], pca$x[, 2], 
+     col = group_colors[sampleData(msexp)$pheno], 
+     pch = 16, 
+     main = "Figure 6. PCA Scores Plot (Normalized Data)",
+     xlab = paste0("PC1 (", pc1_var, "%)"), 
+     ylab = paste0("PC2 (", pc2_var, "%)"))
+legend("topright", 
+       legend = names(group_colors), 
+       col = group_colors, 
+       pch = 16, 
+       cex = 0.8)
+```
+
+In comparison with Figure 5A, the group separation is considerably clearer and more defined, with a higher contribution of PC1 (46.5%), indicating a stronger capture of the main biological variation. The reduced discrimination in the present PCA is likely due to the use of a restricted subset of samples, which decreases statistical power, as well as less stringent feature filtering, resulting in increased noise and missing values. Differences in normalization and scaling strategies may also contribute, as well as variations in XCMS processing parameters, which directly affect peak detection and the resulting data matrix.
+
+Overall, the plot confirms technical consistency through QC clustering, but shows reduced biological separation compared to the original study due to dataset size and preprocessing differences.
+
+![](images/clipboard-1716890437.png)
+
+### [4.2]{style="color:red"} [Plot Met and MetSO differences (in terms of feature intensities) according to experimental groups (boxplot or scatter plot). Do your results reproduce Figure 5, panels C (Met) and E (MetSO) results in Samino et al. (2015)?. Which is the biological explanation for Met and MetSO levels in serum samples from the different phenotypes considered?]{style="color:navy"}
+
+The generated plots reproduce the trends reported in Figure 5 (panels C and E) of the study.
+
+Methionine (Met) shows a significant decrease in intensity levels in the HIAE group compared with controls (CTR). After 18 months of treatment with PIOFLUMET, Met levels are markedly restored, reaching values similar to those observed in healthy subjects.
+
+Methionine sulfoxide (MetSO) displays the opposite pattern, with a clear increase in the HIAE group relative to CTR. Following treatment, MetSO levels are reduced, returning to values comparable to or even lower than those of the control group.
+
+From a biological perspective, these alterations reflect a dysregulated redox state associated with the HIAE phenotype. In these patients, an imbalance between pro-oxidant and antioxidant mechanisms leads to increased oxidative stress, promoting the oxidation of methionine residues into methionine sulfoxide. This explains the observed decrease in Met and the concomitant increase in MetSO in serum.
+
+Additionally, MetSO levels are positively associated with oxidation of methionine-148 in apolipoprotein A-I (ApoA-I). This specific oxidative modification impairs ApoA-I function, reducing its ability to activate lecithin cholesterol acyltransferase (LCAT), an enzyme essential for the formation of cholesterol esters. As a consequence, HDL maturation is disrupted, leading to a reduction in large, mature, and functional HDL particles in HIAE patients.
+
+Finally, PIOFLUMET treatment appears to restore redox balance, reducing oxidative markers and normalizing lipid and amino acid profiles toward values observed in healthy controls.
+
+```{r}
+# Identification of row indices (features). We used the theoretical masses and known retention times for Met and MetSO
+met_row <- which(abs(mzRT.info$mzmed - 150.0583) < 0.01 & 
+                 abs(mzRT.info$rtmed - 293) < 10)
+
+metso_row <- which(abs(mzRT.info$mzmed - 166.0532) < 0.01 & 
+                   abs(mzRT.info$rtmed - 341) < 10)
+
+# Extraction of intensities and creation of the data frame. The experimentally confirmed indices 504 (Met) and 673 (MetSO) are used.
+df_plot <- data.frame(
+  Group = sampleData(msexp)$pheno,
+  Met = as.numeric(feat_mat[504, ]),
+  MetSO = as.numeric(feat_mat[673, ])
+)
+
+# Data filtering: QC removal, like in the paper
+df_plot_no_qc <- subset(df_plot, Group != "QC")
+group_colors_filtered <- group_colors[names(group_colors) %in% unique(df_plot_no_qc$Group)]
+
+# Generating scatter plots
+par(mfrow = c(1, 2))
+
+# Methionine (Met) 
+stripchart(Met ~ Group, data = df_plot_no_qc,
+           method = "jitter", vertical = TRUE, pch = 16,
+           col = group_colors_filtered,
+           main = " Figure 7. Methionine (Met)", 
+           ylab = "Intensity (Area)", las = 2)
+
+# Calculation and plotting of the mean per group
+met_means <- tapply(df_plot_no_qc$Met, df_plot_no_qc$Group, mean)
+segments(x0 = seq_along(met_means) - 0.2, y0 = met_means, 
+         x1 = seq_along(met_means) + 0.2, y1 = met_means, 
+         col = "black", lwd = 3)
+
+# Methionine Sulfoxide (MetSO) 
+stripchart(MetSO ~ Group, data = df_plot_no_qc,
+           method = "jitter", vertical = TRUE, pch = 16,
+           col = group_colors_filtered,
+           main = "Figure 8. Methionine Sulfoxide (MetSO)", 
+           ylab = "Intensity (Area)", las = 2)
+
+# Calculation and plotting of the mean per group
+metso_means <- tapply(df_plot_no_qc$MetSO, df_plot_no_qc$Group, mean)
+segments(x0 = seq_along(metso_means) - 0.2, y0 = metso_means, 
+         x1 = seq_along(metso_means) + 0.2, y1 = metso_means, 
+         col = "black", lwd = 3)
+par(mfrow = c(1, 1))
+```
+
+## [Webgraphy]{style="color:navy"}
+
+Samino, S., Vinaixa, M., Díaz, M. et al. Metabolomics reveals impaired maturation of HDL particles in adolescents with hyperinsulinaemic androgen excess. Sci Rep 5, 11496 (2015). <https://doi.org/10.1038/srep11496>
+
+<https://www.nist.gov>
+
+Berman, H., Henrick, K., Nakamura, H. et al. Realism about PDB. Nat Biotechnol 25, 845–846 (2007). <https://doi.org/10.1038/nbt0807-845>
+
+<https://www.hmdb.ca>
